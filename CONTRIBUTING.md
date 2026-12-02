@@ -2,9 +2,9 @@
 
 ## General
 
-If you want to contribute but have no idea what to start working on, feel free to check the [issues](https://github.com/mintlayer/mintlayer-go-sdk/issues) or grep for "TODO" in the code. If you have a proposal for a major change or feature that we haven't outlined before, the best idea would be to open an issue or pull request to discuss the idea before you delve too deeply into it, as there may be a good reason we haven't gone that route before.
+If you want to contribute but have no idea what to start working on, feel free to check the [issues](https://github.com/mintlayer/go-sdk/issues) or grep for "TODO" in the code. If you have a proposal for a major change or feature that we haven't outlined before, the best idea would be to open an issue or pull request to discuss the idea before you delve too deeply into it, as there may be a good reason we haven't gone that route before.
 
-If you find a security issue, please follow the guide [here](https://github.com/mintlayer/mintlayer-go-sdk/security/policy) to report it.
+If you find a security issue, please read [SECURITY.md](SECURITY.md). Note that only mintlayer-core is currently part of the [Mintlayer Bug Bounty Program](https://www.mintlayer.org/bug-bounty-program) — this SDK is not eligible for bounty rewards. For non-critical bugs, open an issue or pull request directly; for critical, exploitable issues, email [security@mintlayer.org](mailto:security@mintlayer.org) with a working, locally reproduced Proof of Concept.
 
 ## External contributors
 
