@@ -9,6 +9,23 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+#### HTTP clients (`node`, `wallet`, `indexer`)
+
+- Response size caps: every reply read is bounded (`WithMaxResponseBytes`,
+  defaults 64 MiB for node/indexer and 16 MiB for wallet); oversized replies
+  fail with `ErrResponseTooLarge` (node/wallet/indexer sentinels) instead of
+  risking memory exhaustion. Error bodies retained in `indexer.HTTPError.Body`
+  are additionally capped at 4 KiB.
+- Deadline floor: requests whose context carries no deadline are bounded by
+  `DefaultRequestTimeout` (60 s; `WithRequestTimeout` to override or disable)
+  in all three clients — a hung server can no longer stall a call forever when
+  `WithHTTPClient` removed the built-in timeout.
+- Wallet client: HTTP 4xx/5xx statuses now fail the call before decoding
+  (previously a proxy/gateway error page or a hostile 500 with a cached body
+  could be decoded as daemon truth).
+
 ### Fixed
 
 #### wasm package (`github.com/mintlayer/go-sdk/wasm`)

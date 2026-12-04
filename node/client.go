@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -35,10 +36,43 @@ var (
 	// ErrProtocolViolation is returned when the reply violates the protocol
 	// in another way: wrong version, id mismatch, or trailing data.
 	ErrProtocolViolation = errors.New("jsonrpc: protocol violation")
+
+	// ErrResponseTooLarge is returned when a reply exceeds the client's
+	// response size cap (WithMaxResponseBytes). Hostile or misbehaving
+	// servers must not be able to drive the embedding application into
+	// memory exhaustion with unbounded bodies.
+	ErrResponseTooLarge = errors.New("jsonrpc: response exceeds the size cap")
 )
 
 // nullResult matches a literal JSON null result value.
 var nullResult = []byte("null")
+
+// boundedReader caps cumulative reads at remaining bytes. Read errors with
+// errResponseTooLarge once the cap is hit, so oversized replies surface as
+// ErrResponseTooLarge rather than truncated-decode errors. A reply of exactly
+// cap bytes decodes normally for object/array shapes; a top-level scalar
+// exactly cap bytes long is rejected (the decoder needs one trailing byte
+// past the cap to finish). Only ATTEMPTING to read past the cap fails.
+type boundedReader struct {
+	r         io.Reader
+	remaining int64
+	exceeded  bool
+}
+
+func (b *boundedReader) Read(p []byte) (int, error) {
+	if b.remaining <= 0 {
+		b.exceeded = true
+		return 0, errResponseTooLarge
+	}
+	if int64(len(p)) > b.remaining {
+		p = p[:b.remaining]
+	}
+	n, err := b.r.Read(p)
+	b.remaining -= int64(n)
+	return n, err
+}
+
+var errResponseTooLarge = errors.New("response exceeds size cap")
 
 // RPCError is returned when the node daemon replies with a JSON-RPC error object.
 type RPCError struct {
@@ -66,12 +100,25 @@ type rpcResponse struct {
 
 // Client is a JSON-RPC 2.0 client for the Mintlayer node daemon.
 type Client struct {
-	endpoint   string
-	httpClient *http.Client
-	username   string
-	password   string
-	idCounter  atomic.Uint64
+	endpoint         string
+	httpClient       *http.Client
+	username         string
+	password         string
+	idCounter        atomic.Uint64
+	requestTimeout   time.Duration
+	maxResponseBytes int64
 }
+
+// DefaultRequestTimeout is the deadline floor applied to requests when the
+// caller's context carries no deadline: a hostile or hung server must not be
+// able to freeze the embedding application forever, no matter how the HTTP
+// client was configured.
+const DefaultRequestTimeout = 60 * time.Second
+
+// DefaultMaxResponseBytes is the response size cap applied to every reply:
+// a single hostile response must not be able to exhaust the embedding
+// application's memory. Override per Client with WithMaxResponseBytes.
+const DefaultMaxResponseBytes = 64 << 20 // 64 MiB
 
 // Option configures a Client.
 type Option func(*Client)
@@ -99,11 +146,33 @@ func WithTimeout(d time.Duration) Option {
 	}
 }
 
+// WithRequestTimeout sets the deadline floor applied to every request whose
+// context carries no deadline. Unlike the http.Client timeout it survives
+// WithHTTPClient: a hung or slow-dribbling server can never stall a call
+// longer than this (set 0 to disable the floor — the context then governs
+// alone, and a context without a deadline means an unbounded wait).
+func WithRequestTimeout(d time.Duration) Option {
+	return func(c *Client) {
+		c.requestTimeout = d
+	}
+}
+
+// WithMaxResponseBytes caps how many bytes of any single reply the client
+// will read. Replies beyond the cap fail with ErrResponseTooLarge instead of
+// exhausting the embedding application's memory.
+func WithMaxResponseBytes(n int64) Option {
+	return func(c *Client) {
+		c.maxResponseBytes = n
+	}
+}
+
 // New creates a Client targeting endpoint (e.g. "http://127.0.0.1:3030").
 func New(endpoint string, opts ...Option) *Client {
 	c := &Client{
-		endpoint:   endpoint,
-		httpClient: &http.Client{Timeout: 30 * time.Second},
+		endpoint:         endpoint,
+		httpClient:       &http.Client{Timeout: 30 * time.Second},
+		requestTimeout:   DefaultRequestTimeout,
+		maxResponseBytes: DefaultMaxResponseBytes,
 	}
 	for _, o := range opts {
 		o(c)
@@ -146,6 +215,14 @@ func (c *Client) callWithNullPolicy(ctx context.Context, method string, params, 
 		return fmt.Errorf("marshal request: %w", err)
 	}
 
+	// Deadline floor: guarantee every request is bounded even when the caller
+	// passed a context without a deadline and the HTTP client has no timeout.
+	if _, ok := ctx.Deadline(); !ok && c.requestTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.requestTimeout)
+		defer cancel()
+	}
+
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
@@ -161,9 +238,16 @@ func (c *Client) callWithNullPolicy(ctx context.Context, method string, params, 
 	}
 	defer resp.Body.Close()
 
+	// Bound every read: a reply larger than the cap fails with
+	// ErrResponseTooLarge instead of exhausting the application's memory.
+	br := &boundedReader{r: resp.Body, remaining: c.maxResponseBytes}
+
 	var rpcResp rpcResponse
-	dec := json.NewDecoder(resp.Body)
+	dec := json.NewDecoder(br)
 	if err := dec.Decode(&rpcResp); err != nil {
+		if br.exceeded {
+			return ErrResponseTooLarge
+		}
 		// Structurally invalid envelopes (string or out-of-range id, top-level
 		// array, wrong result type) are deliberate protocol violations, not
 		// transport failures, so they must be classifiable via errors.Is.
