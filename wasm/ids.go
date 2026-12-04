@@ -8,6 +8,8 @@ package mintlayer
 
 // GetPoolId returns the pool ID derived from a transaction's inputs.
 func (c *Client) GetPoolId(inputs []byte, network Network) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(inputs)
 	if err != nil {
 		return "", err
@@ -18,6 +20,8 @@ func (c *Client) GetPoolId(inputs []byte, network Network) (string, error) {
 // GetTokenId returns the fungible or NFT token ID derived from a transaction's inputs.
 // currentBlockHeight is used to determine the token ID scheme for the active network upgrade.
 func (c *Client) GetTokenId(inputs []byte, currentBlockHeight uint64, network Network) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(inputs)
 	if err != nil {
 		return "", err
@@ -28,6 +32,8 @@ func (c *Client) GetTokenId(inputs []byte, currentBlockHeight uint64, network Ne
 
 // GetDelegationId returns the delegation ID derived from a transaction's inputs.
 func (c *Client) GetDelegationId(inputs []byte, network Network) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(inputs)
 	if err != nil {
 		return "", err
@@ -37,6 +43,8 @@ func (c *Client) GetDelegationId(inputs []byte, network Network) (string, error)
 
 // GetOrderId returns the DEX order ID derived from a transaction's inputs.
 func (c *Client) GetOrderId(inputs []byte, network Network) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(inputs)
 	if err != nil {
 		return "", err

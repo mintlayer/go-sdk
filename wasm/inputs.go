@@ -8,6 +8,8 @@ package mintlayer
 
 // EncodeInputForUtxo encodes a UTXO input from an outpoint source ID and output index.
 func (c *Client) EncodeInputForUtxo(outpointSourceID []byte, outputIndex uint32) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(outpointSourceID)
 	if err != nil {
 		return nil, err
@@ -18,6 +20,8 @@ func (c *Client) EncodeInputForUtxo(outpointSourceID []byte, outputIndex uint32)
 
 // EncodeInputForWithdrawFromDelegation creates an input that withdraws from a delegation.
 func (c *Client) EncodeInputForWithdrawFromDelegation(delegationID string, amount Amount, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(delegationID)
 	if err != nil {
 		return nil, err
@@ -32,6 +36,8 @@ func (c *Client) EncodeInputForWithdrawFromDelegation(delegationID string, amoun
 
 // EncodeInputForMintTokens creates an input to mint tokens.
 func (c *Client) EncodeInputForMintTokens(tokenID string, amount Amount, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -46,6 +52,8 @@ func (c *Client) EncodeInputForMintTokens(tokenID string, amount Amount, nonce u
 
 // EncodeInputForUnmintTokens creates an input to unmint tokens.
 func (c *Client) EncodeInputForUnmintTokens(tokenID string, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -56,6 +64,8 @@ func (c *Client) EncodeInputForUnmintTokens(tokenID string, nonce uint64, networ
 
 // EncodeInputForLockTokenSupply creates an input to lock the token supply.
 func (c *Client) EncodeInputForLockTokenSupply(tokenID string, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -66,6 +76,8 @@ func (c *Client) EncodeInputForLockTokenSupply(tokenID string, nonce uint64, net
 
 // EncodeInputForFreezeToken creates an input to freeze a token.
 func (c *Client) EncodeInputForFreezeToken(tokenID string, isTokenUnfreezable TokenUnfreezable, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -76,6 +88,8 @@ func (c *Client) EncodeInputForFreezeToken(tokenID string, isTokenUnfreezable To
 
 // EncodeInputForUnfreezeToken creates an input to unfreeze a token.
 func (c *Client) EncodeInputForUnfreezeToken(tokenID string, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -86,6 +100,8 @@ func (c *Client) EncodeInputForUnfreezeToken(tokenID string, nonce uint64, netwo
 
 // EncodeInputForChangeTokenAuthority creates an input to change the token authority.
 func (c *Client) EncodeInputForChangeTokenAuthority(tokenID, newAuthority string, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -100,6 +116,8 @@ func (c *Client) EncodeInputForChangeTokenAuthority(tokenID, newAuthority string
 
 // EncodeInputForChangeTokenMetadataURI creates an input to change the token metadata URI.
 func (c *Client) EncodeInputForChangeTokenMetadataURI(tokenID, newMetadataURI string, nonce uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -114,6 +132,8 @@ func (c *Client) EncodeInputForChangeTokenMetadataURI(tokenID, newMetadataURI st
 
 // EncodeInputForConcludeOrder creates an input that concludes an order.
 func (c *Client) EncodeInputForConcludeOrder(orderID string, nonce, currentBlockHeight uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(orderID)
 	if err != nil {
 		return nil, err
@@ -125,6 +145,8 @@ func (c *Client) EncodeInputForConcludeOrder(orderID string, nonce, currentBlock
 // EncodeInputForFillOrder creates an input that fills an order.
 // FillOrder inputs should not be signed (use EncodeWitnessNoSignature).
 func (c *Client) EncodeInputForFillOrder(orderID string, fillAmount Amount, destination string, nonce, currentBlockHeight uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(orderID)
 	if err != nil {
 		return nil, err
@@ -145,6 +167,8 @@ func (c *Client) EncodeInputForFillOrder(orderID string, fillAmount Amount, dest
 // EncodeInputForFreezeOrder creates an input that freezes an order.
 // Order freezing is available only after the orders V1 fork.
 func (c *Client) EncodeInputForFreezeOrder(orderID string, currentBlockHeight uint64, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	idPtr, idLen, err := c.writeString(orderID)
 	if err != nil {
 		return nil, err

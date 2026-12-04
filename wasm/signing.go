@@ -24,6 +24,8 @@ func (c *Client) EncodeWitness(
 	blockHeight uint64,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pkPtr, pkLen, err := c.writeBytes(privateKey)
 	if err != nil {
 		return nil, err
@@ -58,6 +60,8 @@ func (c *Client) EncodeWitness(
 // EncodeWitnessNoSignature returns an InputWitness that carries no signature.
 // Used for FillOrder inputs.
 func (c *Client) EncodeWitnessNoSignature() ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.callReturnBytesNoErr("encode_witness_no_signature")
 }
 
@@ -73,6 +77,8 @@ func (c *Client) EncodeWitnessHTLCSpend(
 	blockHeight uint64,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pkPtr, pkLen, err := c.writeBytes(privateKey)
 	if err != nil {
 		return nil, err
@@ -120,6 +126,8 @@ func (c *Client) EncodeWitnessHTLCRefundSingleSig(
 	blockHeight uint64,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pkPtr, pkLen, err := c.writeBytes(privateKey)
 	if err != nil {
 		return nil, err
@@ -165,6 +173,8 @@ func (c *Client) EncodeWitnessHTLCRefundMultisig(
 	blockHeight uint64,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pkPtr, pkLen, err := c.writeBytes(privateKey)
 	if err != nil {
 		return nil, err
@@ -205,6 +215,8 @@ func (c *Client) EncodeWitnessHTLCRefundMultisig(
 // SignChallenge signs an arbitrary message with the given private key for challenge verification.
 // Use VerifyChallenge to verify the result.
 func (c *Client) SignChallenge(privateKey, message []byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pkPtr, pkLen, err := c.writeBytes(privateKey)
 	if err != nil {
 		return nil, err
@@ -220,6 +232,8 @@ func (c *Client) SignChallenge(privateKey, message []byte) ([]byte, error) {
 // VerifyChallenge verifies a challenge signature produced by SignChallenge.
 // address must be a pubkeyhash bech32m address.
 func (c *Client) VerifyChallenge(address string, network Network, signedChallenge, message []byte) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	addrPtr, addrLen, err := c.writeString(address)
 	if err != nil {
 		return false, err
@@ -242,6 +256,8 @@ func (c *Client) VerifyChallenge(address string, network Network, signedChalleng
 // SignMessageForSpending signs a message for use as a transaction input witness.
 // Use VerifySignatureForSpending to verify the result.
 func (c *Client) SignMessageForSpending(privateKey, message []byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pkPtr, pkLen, err := c.writeBytes(privateKey)
 	if err != nil {
 		return nil, err
@@ -256,6 +272,8 @@ func (c *Client) SignMessageForSpending(privateKey, message []byte) ([]byte, err
 
 // VerifySignatureForSpending verifies a spending signature produced by SignMessageForSpending.
 func (c *Client) VerifySignatureForSpending(publicKey, signature, message []byte) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pkPtr, pkLen, err := c.writeBytes(publicKey)
 	if err != nil {
 		return false, err

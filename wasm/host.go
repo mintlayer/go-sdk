@@ -231,7 +231,7 @@ func registerHostModule(ctx context.Context, rt wazero.Runtime) error {
 			return
 		}
 		if cc := getCallCtx(ctx); cc != nil {
-			cc.lastJSONResult = json.RawMessage(data)
+			cc.lastJSONResult = json.RawMessage(append(json.RawMessage(nil), data...))
 		}
 		stack[0] = uint64(refs.alloc(v))
 	}), vt(i32, i32), vt(ext)).Export("__wbg_parse_708461a1feddfb38")

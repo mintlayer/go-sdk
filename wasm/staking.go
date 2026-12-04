@@ -21,6 +21,8 @@ func (c *Client) EncodeStakePoolData(
 	costPerBlock Amount,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	valPtr, err := c.newWASMAmount(value)
 	if err != nil {
 		return nil, err
@@ -54,6 +56,8 @@ func (c *Client) EncodeStakePoolData(
 // EffectivePoolBalance computes the effective balance of a staking pool used for
 // stake selection, given the pledge and total pool balance.
 func (c *Client) EffectivePoolBalance(network Network, pledgeAmount, poolBalance Amount) (Amount, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pledgePtr, err := c.newWASMAmount(pledgeAmount)
 	if err != nil {
 		return Amount{}, err
@@ -69,6 +73,8 @@ func (c *Client) EffectivePoolBalance(network Network, pledgeAmount, poolBalance
 // StakingPoolSpendMaturityBlockCount returns the number of blocks that must pass after a pool
 // decommissions before its funds become spendable.
 func (c *Client) StakingPoolSpendMaturityBlockCount(currentBlockHeight uint64, network Network) (uint64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.callReturnU64("staking_pool_spend_maturity_block_count",
 		currentBlockHeight, uint64(network))
 }
