@@ -46,7 +46,7 @@ func (c *Client) BlockIDAtHeight(ctx context.Context, height uint64) (*string, e
 	params := struct {
 		Height uint64 `json:"height"`
 	}{Height: height}
-	if err := c.call(ctx, "chainstate_block_id_at_height", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_block_id_at_height", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -59,7 +59,7 @@ func (c *Client) BlockHeightInMainChain(ctx context.Context, blockID string) (*u
 	params := struct {
 		BlockID string `json:"block_id"`
 	}{BlockID: blockID}
-	if err := c.call(ctx, "chainstate_block_height_in_main_chain", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_block_height_in_main_chain", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -72,20 +72,20 @@ func (c *Client) GetBlock(ctx context.Context, id string) (*string, error) {
 	params := struct {
 		ID string `json:"id"`
 	}{ID: id}
-	if err := c.call(ctx, "chainstate_get_block", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_get_block", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
 // GetBlockJSON returns the block parsed as a JSON object.
-// Returns nil if the block is not found.
+// Returns the literal JSON null bytes if the block is not found.
 func (c *Client) GetBlockJSON(ctx context.Context, id string) (json.RawMessage, error) {
 	var result json.RawMessage
 	params := struct {
 		ID string `json:"id"`
 	}{ID: id}
-	if err := c.call(ctx, "chainstate_get_block_json", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_get_block_json", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -106,13 +106,13 @@ func (c *Client) GetMainchainBlocks(ctx context.Context, from uint64, maxCount u
 }
 
 // GetUTXO returns the TxOutput at a UTXO outpoint as raw JSON.
-// Returns nil if the outpoint is not found or already spent.
+// Returns the literal JSON null bytes if the outpoint is not found or already spent.
 func (c *Client) GetUTXO(ctx context.Context, outpoint Outpoint) (json.RawMessage, error) {
 	var result json.RawMessage
 	params := struct {
 		Outpoint Outpoint `json:"outpoint"`
 	}{Outpoint: outpoint}
-	if err := c.call(ctx, "chainstate_get_utxo", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_get_utxo", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -125,7 +125,7 @@ func (c *Client) StakePoolBalance(ctx context.Context, poolAddress string) (*Amo
 	params := struct {
 		PoolAddress string `json:"pool_address"`
 	}{PoolAddress: poolAddress}
-	if err := c.call(ctx, "chainstate_stake_pool_balance", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_stake_pool_balance", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -138,7 +138,7 @@ func (c *Client) StakerBalance(ctx context.Context, poolAddress string) (*Amount
 	params := struct {
 		PoolAddress string `json:"pool_address"`
 	}{PoolAddress: poolAddress}
-	if err := c.call(ctx, "chainstate_staker_balance", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_staker_balance", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -151,7 +151,7 @@ func (c *Client) PoolDecommissionDestination(ctx context.Context, poolAddress st
 	params := struct {
 		PoolAddress string `json:"pool_address"`
 	}{PoolAddress: poolAddress}
-	if err := c.call(ctx, "chainstate_pool_decommission_destination", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_pool_decommission_destination", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -165,7 +165,7 @@ func (c *Client) DelegationShare(ctx context.Context, poolAddress, delegationAdd
 		PoolAddress       string `json:"pool_address"`
 		DelegationAddress string `json:"delegation_address"`
 	}{PoolAddress: poolAddress, DelegationAddress: delegationAddress}
-	if err := c.call(ctx, "chainstate_delegation_share", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_delegation_share", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -177,7 +177,7 @@ func (c *Client) TokenInfo(ctx context.Context, tokenID string) (*TokenInfo, err
 	params := struct {
 		TokenID string `json:"token_id"`
 	}{TokenID: tokenID}
-	if err := c.call(ctx, "chainstate_token_info", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_token_info", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -203,7 +203,7 @@ func (c *Client) OrderInfo(ctx context.Context, orderID string) (*OrderInfo, err
 	params := struct {
 		OrderID string `json:"order_id"`
 	}{OrderID: orderID}
-	if err := c.call(ctx, "chainstate_order_info", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "chainstate_order_info", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -214,7 +214,7 @@ func (c *Client) OrderInfo(ctx context.Context, orderID string) (*OrderInfo, err
 func (c *Client) OrdersInfoByCurrencies(ctx context.Context, ask, give *Currency) (map[string]OrderInfo, error) {
 	var result map[string]OrderInfo
 	params := struct {
-		AskCurrency *Currency `json:"ask_currency"`
+		AskCurrency  *Currency `json:"ask_currency"`
 		GiveCurrency *Currency `json:"give_currency"`
 	}{AskCurrency: ask, GiveCurrency: give}
 	if err := c.call(ctx, "chainstate_orders_info_by_currencies", params, &result); err != nil {

@@ -82,7 +82,7 @@ Returns the mainchain height for a block ID, or `nil` if the block is not on the
 func (c *Client) GetBlock(ctx context.Context, id string) (*string, error)
 ```
 
-Returns the hex-encoded raw block.
+Returns the hex-encoded raw block, or `nil` if the block is not found.
 
 ### `GetBlockJSON`
 
@@ -91,6 +91,7 @@ func (c *Client) GetBlockJSON(ctx context.Context, id string) (json.RawMessage, 
 ```
 
 Returns the block as a JSON object. Useful for inspection without custom deserialization.
+Returns the literal JSON `null` bytes if the block is not found (check with `string(raw) == "null"`).
 
 ### `GetMainchainBlocks`
 
@@ -106,7 +107,7 @@ Returns up to `maxCount` hex-encoded blocks starting at height `from`.
 func (c *Client) GetUTXO(ctx context.Context, outpoint Outpoint) (json.RawMessage, error)
 ```
 
-Returns the output at a given outpoint as raw JSON.
+Returns the output at a given outpoint as raw JSON, or the literal JSON `null` bytes if the outpoint is not found or already spent (check with `string(raw) == "null"`).
 
 ```go
 type Outpoint struct {
@@ -154,7 +155,7 @@ Returns the staker's own balance, excluding delegations. Returns `nil` if the po
 func (c *Client) PoolDecommissionDestination(ctx context.Context, poolAddress string) (*string, error)
 ```
 
-Returns the address that receives funds when the pool is decommissioned.
+Returns the address that receives funds when the pool is decommissioned, or `nil` if the pool is not found.
 
 ### `DelegationShare`
 
@@ -162,7 +163,7 @@ Returns the address that receives funds when the pool is decommissioned.
 func (c *Client) DelegationShare(ctx context.Context, poolAddress, delegationAddress string) (*Amount, error)
 ```
 
-Returns the amount owned by a specific delegation in a pool.
+Returns the amount owned by a specific delegation in a pool, or `nil` if not found.
 
 ---
 
@@ -174,7 +175,7 @@ Returns the amount owned by a specific delegation in a pool.
 func (c *Client) TokenInfo(ctx context.Context, tokenID string) (*TokenInfo, error)
 ```
 
-Returns on-chain token metadata.
+Returns on-chain token metadata, or `nil` if the token is not found.
 
 ```go
 type TokenInfo struct {
@@ -197,7 +198,7 @@ Batch version of `TokenInfo`. More efficient than calling `TokenInfo` in a loop.
 func (c *Client) OrderInfo(ctx context.Context, orderID string) (*OrderInfo, error)
 ```
 
-Returns the current state of an order.
+Returns the current state of an order, or `nil` if the order is not found.
 
 ```go
 type OrderInfo struct {
@@ -252,7 +253,7 @@ Returns `true` if the orphan pool contains the transaction.
 func (c *Client) GetTransaction(ctx context.Context, txID string) (*MempoolTx, error)
 ```
 
-Returns a mempool transaction.
+Returns a mempool transaction, or `nil` if the transaction is not found in the mempool or orphan pool.
 
 ```go
 type MempoolTx struct {
@@ -433,3 +434,33 @@ func (c *Client) NodeShutdown(ctx context.Context) error
 ```
 
 Initiates a graceful node shutdown.
+
+---
+
+## Strict envelope and nullable lookups
+
+JSON-RPC replies are validated strictly. On any violation the call fails with a
+sentinel error (test with `errors.Is`):
+
+- `ErrNoResult`: the reply carries no `result` member at all. Hostile,
+  truncated, or non-conformant replies therefore never decode as success with
+  zero-value data.
+- `ErrNullResult`: a method expecting data received an explicit `null` result.
+  Null would decode into zero values that feed application decisions.
+- `ErrProtocolViolation`: response `id` does not match the request `id`,
+  the `jsonrpc` version is not `"2.0"`, the envelope is structurally invalid
+  (for example a string id or a top-level array), or there is trailing data
+  after the response. Replies whose `id` cannot be tied to the request are
+  always rejected, including replies with a `null` id.
+
+Void methods (no `out` parameter) still require the `result` member to be
+present; `{"result": null}` is the compliant reply for a method that returns
+nothing.
+
+Twelve daemon methods use a `null` result to mean "not found" and decode into
+a Go pointer instead; these are `BlockIDAtHeight`, `BlockHeightInMainChain`,
+`GetBlock`, `GetBlockJSON`, `GetUTXO`, `StakePoolBalance`, `StakerBalance`,
+`PoolDecommissionDestination`, `DelegationShare`, `TokenInfo`, `OrderInfo`, and
+mempool `GetTransaction`. The two `json.RawMessage` methods represent not-found
+as the literal `null` bytes rather than a Go `nil`. All other typed methods
+reject null results with `ErrNullResult`.

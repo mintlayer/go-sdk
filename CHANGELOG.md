@@ -9,7 +9,31 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+#### Node and wallet clients (`github.com/mintlayer/go-sdk/node`, `github.com/mintlayer/go-sdk/wallet`)
+
+Strict JSON-RPC 2.0 response validation. Replies that previously decoded as silent success
+with zero-value data now fail with sentinel errors (test with `errors.Is`):
+
+- `ErrNoResult`: the success reply carries no `result` member. Void methods still require
+  the member; `{"result": null}` remains the compliant reply for a method that returns
+  nothing.
+- `ErrNullResult`: explicit `null` result on a typed call, which would silently decode into
+  zero values. Twelve documented node nullable lookups (`BlockIDAtHeight`,
+  `BlockHeightInMainChain`, `GetBlock`, `GetBlockJSON`, `GetUTXO`, `StakePoolBalance`,
+  `StakerBalance`, `PoolDecommissionDestination`, `DelegationShare`, `TokenInfo`,
+  `OrderInfo`, mempool `GetTransaction`) still decode `null` into a Go pointer as
+  "not found".
+- `ErrProtocolViolation`: response `id` mismatch, `jsonrpc` version other than `"2.0"`,
+  structurally invalid envelope (string or out-of-range id, top-level array), or trailing
+  data after the response. Replies whose `id` cannot be tied to the request, including
+  `null`-id replies, are always rejected.
+
 ### Added
+
+- `node` and `wallet`: sentinel errors `ErrNoResult`, `ErrNullResult`, `ErrProtocolViolation`;
+  strict-envelope regression suites.
 
 #### Indexer client (`github.com/mintlayer/go-sdk/indexer`)
 

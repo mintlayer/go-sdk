@@ -12,11 +12,33 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync/atomic"
 	"time"
 )
+
+// Sentinel errors returned when a daemon reply violates the JSON-RPC 2.0
+// protocol. Test with errors.Is.
+var (
+	// ErrNoResult is returned when a success reply carries no result member.
+	// An absent result would otherwise make hostile, truncated, or
+	// non-conformant replies look like success with zero-value data.
+	ErrNoResult = errors.New("jsonrpc: response has no result member")
+
+	// ErrNullResult is returned when a method expecting data receives an
+	// explicit null result. Decoding null into a typed out parameter would
+	// silently produce zero values that feed application decisions.
+	ErrNullResult = errors.New("jsonrpc: null result for a method expecting data")
+
+	// ErrProtocolViolation is returned when the reply violates the protocol
+	// in another way: wrong version, id mismatch, or trailing data.
+	ErrProtocolViolation = errors.New("jsonrpc: protocol violation")
+)
+
+// nullResult matches a literal JSON null result value.
+var nullResult = []byte("null")
 
 // RPCError is returned when the wallet daemon replies with a JSON-RPC error object.
 type RPCError struct {
@@ -90,7 +112,13 @@ func New(endpoint string, opts ...Option) *Client {
 }
 
 // call executes a single JSON-RPC 2.0 request and unmarshals the result into
-// out. Pass nil for out when the method returns nothing (null result).
+// out. Pass nil for out when the method returns nothing (the daemon is still
+// expected to reply with an explicit result member, typically null).
+//
+// The reply is validated strictly: the response id must match the request id,
+// the version must be "2.0", the result member must be present, and a typed
+// call must not receive a null result. Violations return one of the sentinel
+// errors above.
 func (c *Client) call(ctx context.Context, method string, params, out any) error {
 	id := c.idCounter.Add(1)
 	req := rpcRequest{
@@ -121,13 +149,37 @@ func (c *Client) call(ctx context.Context, method string, params, out any) error
 	defer resp.Body.Close()
 
 	var rpcResp rpcResponse
-	if err := json.NewDecoder(resp.Body).Decode(&rpcResp); err != nil {
+	dec := json.NewDecoder(resp.Body)
+	if err := dec.Decode(&rpcResp); err != nil {
+		// Structurally invalid envelopes (string or out-of-range id, top-level
+		// array, wrong result type) are deliberate protocol violations, not
+		// transport failures, so they must be classifiable via errors.Is.
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			return fmt.Errorf("%w: malformed response envelope", ErrProtocolViolation)
+		}
 		return fmt.Errorf("decode response: %w", err)
+	}
+	if dec.More() {
+		return fmt.Errorf("%w: trailing data after JSON-RPC response", ErrProtocolViolation)
+	}
+	if rpcResp.JSONRPC != "2.0" {
+		// The version value is attacker-controlled; do not echo it into logs.
+		return fmt.Errorf("%w: unexpected jsonrpc version", ErrProtocolViolation)
+	}
+	if rpcResp.ID != id {
+		return fmt.Errorf("%w: response id %d does not match request id %d", ErrProtocolViolation, rpcResp.ID, id)
 	}
 	if rpcResp.Error != nil {
 		return rpcResp.Error
 	}
+	if len(rpcResp.Result) == 0 {
+		return ErrNoResult
+	}
 	if out != nil {
+		if bytes.Equal(rpcResp.Result, nullResult) {
+			return ErrNullResult
+		}
 		if err := json.Unmarshal(rpcResp.Result, out); err != nil {
 			return fmt.Errorf("unmarshal result: %w", err)
 		}
