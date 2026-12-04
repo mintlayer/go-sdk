@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        go: ["1.21", "1.22", "1.23"]
+        go: ["1.25"]
     steps:
       - uses: actions/checkout@v4
 
@@ -25,8 +25,8 @@ jobs:
       - name: Build all packages
         run: go build ./...
 
-      - name: Vet (excluding pre-existing unsafe.Pointer in wasm internals)
-        run: go vet $(go list ./... | grep -v 'go-sdk/wasm$')
+      - name: Vet
+        run: go vet ./...
 
   # ── Per-package test jobs ────────────────────────────────────────────────────
   test-node:
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.21"
+          go-version: "1.25"
           cache: true
       - run: go test -v -count=1 -race ./node/...
 
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.21"
+          go-version: "1.25"
           cache: true
       - run: go test -v -count=1 -race ./indexer/...
 
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.21"
+          go-version: "1.25"
           cache: true
       - run: go test -v -count=1 -race ./wallet/...
 
@@ -73,11 +73,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.21"
+          go-version: "1.25"
           cache: true
       # WASM init takes ~400 ms per test; -parallel 1 avoids multiple runtimes
       # competing for memory. -timeout guards against infinite hangs.
-      - run: go test -v -count=1 -timeout 120s -parallel 1 ./wasm/...
+      - run: go test -v -count=1 -race -timeout 300s -parallel 1 ./wasm/...
 
   # ── License header check ─────────────────────────────────────────────────────
   license-check:

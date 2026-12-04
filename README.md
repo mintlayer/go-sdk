@@ -6,7 +6,7 @@ A Go SDK for the [Mintlayer](https://www.mintlayer.org/) blockchain.
 go get github.com/mintlayer/go-sdk
 ```
 
-Requires Go 1.21+. No CGO. The WASM cryptography runtime is embedded in the binary.
+Requires Go 1.25+. No CGO. The WASM cryptography runtime is embedded in the binary.
 
 ---
 

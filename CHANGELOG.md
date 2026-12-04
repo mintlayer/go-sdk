@@ -11,6 +11,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+#### wasm package (`github.com/mintlayer/go-sdk/wasm`) and dependencies
+
+- Upgraded `github.com/tetratelabs/wazero` from v1.8.0 to v1.12.0: decoding a signed
+  transaction with v1.8.0 crashed the embedding process with an unrecoverable runtime fault
+  (reentrant host callbacks inside the guest engine); fixed upstream since v1.9.0 and
+  verified on v1.12.0. The module's minimum Go version is now 1.25 (was 1.21).
+- The wasm client now serializes all guest-runtime access and decoded JSON documents are
+  returned as copies instead of aliases into guest memory. Concurrency limitation: methods
+  taking array parameters (`EncodeSignedTransactionIntent`, `EstimateTransactionSize`,
+  `VerifyTransactionIntent`) fail cleanly with a guest table-access error when interleaved
+  with other calls on one Client, on all current wazero releases; use them without
+  interleaving or on a dedicated Client.
+
 #### Node and wallet clients (`github.com/mintlayer/go-sdk/node`, `github.com/mintlayer/go-sdk/wallet`)
 
 Strict JSON-RPC 2.0 response validation. Replies that previously decoded as silent success
@@ -128,7 +141,7 @@ Initial public release of `github.com/mintlayer/go-sdk`.
 
 #### CI
 - GitHub Actions workflow (`.github/workflows/ci.yml`):
-  - `build` job: `go build ./...` and `go vet` across Go 1.21, 1.22, 1.23.
+  - `build` job: `go build ./...` and `go vet` on Go 1.25.
   - Separate `test-node`, `test-indexer`, `test-wallet`, `test-wasm` jobs for fast per-package feedback.
   - `all-tests` gate job that requires all test jobs to pass.
 
