@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 )
@@ -196,10 +197,28 @@ func (p *Pager[T]) Truncated() bool {
 	return p.truncated
 }
 
+// DefaultMaxWalkPages is the default page budget of a typed pager walk: the
+// maximum number of pages one pager will fetch before failing with
+// ErrWalkLimitExceeded. It bounds walks against a hostile or non-conformant
+// server that keeps issuing a non-empty next cursor (an infinite walk would
+// otherwise freeze the embedding application). Override per listing with
+// WithMaxWalkPages.
+const DefaultMaxWalkPages = 10000
+
+// ErrWalkLimitExceeded is returned (wrapped, test with errors.Is) when a pager
+// walk exceeds its page budget (WithMaxWalkPages, default
+// DefaultMaxWalkPages). It is also returned when a server answers a
+// continuation request with the exact cursor it was just handed, which no
+// conformant server does.
+var ErrWalkLimitExceeded = errors.New("indexer: walk exceeded its page budget")
+
 // getPage fetches one listing page and decodes the {items, next_cursor}
 // envelope. Older api-servers answer cursor-less requests with a bare JSON
-// array (the pre-1.4.1 shape); that shape is accepted and wrapped into an
-// envelope with a nil next cursor.
+// array (the pre-1.4.1 shape); that shape is accepted only on the first page
+// of a walk (no cursor in the request) and wrapped into an envelope with a nil
+// next cursor. A bare array in answer to a continuation request is a protocol
+// violation: accepting it would silently truncate the walk (the array carries
+// no next cursor), so it is rejected.
 func getPage[T any](ctx context.Context, c *Client, path string, query url.Values) (*CursorPage[T], error) {
 	raw, err := c.getRaw(ctx, path, query)
 	if err != nil {
@@ -207,6 +226,9 @@ func getPage[T any](ctx context.Context, c *Client, path string, query url.Value
 	}
 	raw = bytes.TrimSpace(raw)
 	if len(raw) > 0 && raw[0] == '[' {
+		if query.Get("cursor") != "" {
+			return nil, &RequestError{Option: "cursor", Reason: "server answered a continuation request with a bare array instead of the cursor envelope"}
+		}
 		var items []T
 		if err := json.Unmarshal(raw, &items); err != nil {
 			return nil, fmt.Errorf("decode response: %w", err)
@@ -218,6 +240,32 @@ func getPage[T any](ctx context.Context, c *Client, path string, query url.Value
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 	return &page, nil
+}
+
+// boundedFetcher wraps a typed pager fetch with the hostile-server guards:
+// a page budget (listParams.maxWalkPages, default DefaultMaxWalkPages) and a
+// non-advancing-cursor check (a next cursor identical to the one just served
+// cannot make progress). Both fail with ErrWalkLimitExceeded.
+func boundedFetcher[T any](p *listParams, fetch pageFetcher[T]) pageFetcher[T] {
+	pages := 0
+	lastIssued := ""
+	return func(ctx context.Context, cursor *string) ([]T, *string, bool, error) {
+		if pages >= p.maxWalkPages {
+			return nil, nil, false, fmt.Errorf("%w: %d pages fetched (limit %d); use WithMaxWalkPages to raise it", ErrWalkLimitExceeded, pages, p.maxWalkPages)
+		}
+		items, next, truncated, err := fetch(ctx, cursor)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		pages++
+		if next != nil && *next != "" && *next == lastIssued {
+			return nil, nil, false, fmt.Errorf("%w: server re-issued the same cursor", ErrWalkLimitExceeded)
+		}
+		if next != nil {
+			lastIssued = *next
+		}
+		return items, next, truncated, nil
+	}
 }
 
 // pageResult adapts a getPage result to the pageFetcher signature.

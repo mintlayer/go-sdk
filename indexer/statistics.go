@@ -115,13 +115,13 @@ func CoinHoldersPager(c *Client, opts ...ListOption) *Pager[Holder] {
 	if err := p.reject("CoinHoldersPager", paramSide|paramSort|paramOffsetMode); err != nil {
 		return fail[Holder](err)
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]Holder, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]Holder, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
 		}
 		return c.fetchCoinHolders(ctx, fetch)
-	})
+	}))
 }
 
 // TokenHoldersPager returns a pager that walks the holders listing of the
@@ -137,11 +137,11 @@ func TokenHoldersPager(c *Client, tokenID string, opts ...ListOption) *Pager[Hol
 	if err != nil {
 		return fail[Holder](err)
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]Holder, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]Holder, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
 		}
 		return c.fetchTokenHolders(ctx, tokenID, fetch)
-	})
+	}))
 }

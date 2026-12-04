@@ -90,13 +90,13 @@ func TransactionsPager(c *Client, opts ...ListOption) *Pager[Transaction] {
 	if err := p.reject("TransactionsPager", paramSide|paramSort|paramOffsetMode); err != nil {
 		return fail[Transaction](err)
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]Transaction, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]Transaction, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
 		}
 		return c.fetchTransactions(ctx, fetch)
-	})
+	}))
 }
 
 // GetTransaction returns the transaction with the given id (hex).

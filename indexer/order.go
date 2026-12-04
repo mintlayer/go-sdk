@@ -160,7 +160,7 @@ func OrderBookPager(c *Client, pair string, side string, opts ...ListOption) *Pa
 	if err := WithSide(side)(p); err != nil {
 		return fail[OrderBookLevel](err)
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]OrderBookLevel, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]OrderBookLevel, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
@@ -172,5 +172,5 @@ func OrderBookPager(c *Client, pair string, side string, opts ...ListOption) *Pa
 		// The server sends next_cursor: null on a truncated page and the SDK
 		// keeps that invariant; pass it through so the pager stops there too.
 		return page.Levels, page.NextCursor, page.Truncated, nil
-	})
+	}))
 }

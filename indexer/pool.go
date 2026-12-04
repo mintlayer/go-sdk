@@ -96,13 +96,13 @@ func PoolsPager(c *Client, opts ...ListOption) *Pager[Pool] {
 	if p.sort != "" && p.sort != SortByHeight {
 		return fail[Pool](&RequestError{Option: "WithSort", Reason: "pools cursor walks require the default by_height sort; use ListPoolsPage for other sort orders"})
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]Pool, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]Pool, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
 		}
 		return c.fetchPools(ctx, fetch)
-	})
+	}))
 }
 
 // GetPool returns a single staking pool by id (bech32).
