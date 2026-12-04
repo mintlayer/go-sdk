@@ -36,7 +36,11 @@ type HTTPError struct {
 }
 
 func (e *HTTPError) Error() string {
-	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, e.Body)
+	body := e.Body
+	if len(body) > 256 {
+		body = body[:256] + "...(truncated)"
+	}
+	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, body)
 }
 
 // Client is an HTTP REST client for the Mintlayer indexer (api-web-server).

@@ -81,7 +81,11 @@ type RPCError struct {
 }
 
 func (e *RPCError) Error() string {
-	return fmt.Sprintf("RPC error %d: %s", e.Code, e.Message)
+	msg := e.Message
+	if len(msg) > 512 {
+		msg = msg[:512] + "...(truncated)"
+	}
+	return fmt.Sprintf("RPC error %d: %s", e.Code, msg)
 }
 
 type rpcRequest struct {

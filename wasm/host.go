@@ -133,7 +133,6 @@ func registerHostModule(ctx context.Context, rt wazero.Runtime) error {
 	// ── require: () → externref ───────────────────────────────────────────────
 
 	b.NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(func(ctx context.Context, m api.Module, stack []uint64) {
-		fmt.Println("[DEBUG] require called")
 		stack[0] = 0 // return null; is_function(null)==false so WASM skips Node.js path
 	}), vt(), vt(ext)).Export("__wbg_require_b74f47fc2d022fd6")
 
@@ -414,7 +413,11 @@ func fillRandomFromRef(ctx context.Context, m api.Module, buf uintptr) {
 		signalException(ctx, m, "fillRandom: "+err.Error())
 		return
 	}
-	m.Memory().Write(u.ptr, data)
+	if !m.Memory().Write(u.ptr, data) {
+		// Partial or out-of-bounds write: fail loudly rather than leave a
+		// zero-filled buffer that the guest may treat as random key material.
+		signalException(ctx, m, "fillRandom: short write into guest memory")
+	}
 }
 
 // signalException allocates an externref table slot and calls __wbindgen_exn_store

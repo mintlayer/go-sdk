@@ -26,6 +26,22 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   (previously a proxy/gateway error page or a hostile 500 with a cached body
   could be decoded as daemon truth).
 
+#### Numeric seam and protocol hygiene (`indexer`, `node`, `wallet`, `wasm`)
+
+- `PerThousand` rejects non-finite encodings (NaN, infinities, hexadecimal
+  float literals) that Go's `ParseFloat` accepts but no per-thousand ratio
+  legitimately uses.
+- All id-bearing indexer paths are URL-escaped (previously only the order-book
+  pair and token-holders paths were), so separator injection (`/`, `?`, `#`) cannot redirect a
+  request to a different endpoint. Dot-only segments in caller-supplied ids
+  (`.` / `..`) remain caller-input validation territory.
+- `TokensInfo` enforces the daemon contract (one entry per requested id);
+  `HTTPError.Error()` truncates very long bodies and `RPCError.Error()`
+  truncates very long daemon messages (log-forging bound; the retained fields
+  are unchanged and already size-capped).
+- Removed a leftover debug print from the wasm host; the RNG fill now fails
+  loudly on partial writes instead of leaving a zero-filled buffer.
+
 ### Fixed
 
 #### wasm package (`github.com/mintlayer/go-sdk/wasm`)
@@ -34,7 +50,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   marshalled as JSON `null`, which the guest rejects. The zero value now encodes
   correctly as empty maps.
 
-### Changed
+
 
 #### wasm package (`github.com/mintlayer/go-sdk/wasm`) and dependencies
 

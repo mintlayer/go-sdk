@@ -595,7 +595,7 @@ type Holder struct {
 }
 ```
 
-`Amount.Decimal` is rendered with the decimals of the listed currency: 9 for the native coin, the token's `number_of_decimals` for tokens.
+`Amount.Decimal` is rendered with the decimals of the listed currency: 11 for the native coin, the token's `number_of_decimals` for tokens.
 
 ### `CoinHoldersPager` / `TokenHoldersPager`
 

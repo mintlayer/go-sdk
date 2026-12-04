@@ -9,6 +9,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 // ChainstateInfo returns a summary of chain state: best block, height,
@@ -192,6 +193,12 @@ func (c *Client) TokensInfo(ctx context.Context, tokenIDs []string) ([]TokenInfo
 	}{TokenIDs: tokenIDs}
 	if err := c.call(ctx, "chainstate_tokens_info", params, &result); err != nil {
 		return nil, err
+	}
+	// The daemon contract is one entry per requested id, same order; enforce
+	// it so a short reply cannot shift positions on callers indexing the
+	// result by position.
+	if len(result) != len(tokenIDs) {
+		return nil, fmt.Errorf("tokens_info: got %d entries for %d ids", len(result), len(tokenIDs))
 	}
 	return result, nil
 }
