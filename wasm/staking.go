@@ -64,6 +64,11 @@ func (c *Client) EffectivePoolBalance(network Network, pledgeAmount, poolBalance
 	}
 	poolPtr, err := c.newWASMAmount(poolBalance)
 	if err != nil {
+		// pledgePtr leaks here: the guest embeds a __wbg_amount_free name but
+		// exposes no documented host-callable way to drop an Amount allocated
+		// by amount_from_atoms. Bounded by the Client lifetime: wazero
+		// releases the whole linear memory on Close. Error paths are rare and
+		// the object is small; do not retry this call in a loop on one Client.
 		return Amount{}, err
 	}
 	return c.callReturnAmountFallible("effective_pool_balance",

@@ -38,7 +38,11 @@ type HTTPError struct {
 func (e *HTTPError) Error() string {
 	body := e.Body
 	if len(body) > 256 {
-		body = body[:256] + "...(truncated)"
+		runes := []rune(body)
+		if len(runes) > 256 {
+			runes = runes[:256]
+		}
+		body = string(runes) + "...(truncated)"
 	}
 	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, body)
 }
@@ -98,6 +102,11 @@ type Option func(*Client)
 // will read; replies beyond the cap fail with ErrResponseTooLarge.
 func WithMaxResponseBytes(n int64) Option {
 	return func(c *Client) {
+		if n <= 0 {
+			// A non-positive cap would fail every call; fall back to the
+			// default so a misconfiguration cannot cause a total outage.
+			n = DefaultMaxResponseBytes
+		}
 		c.maxResponseBytes = n
 	}
 }

@@ -83,7 +83,11 @@ type RPCError struct {
 func (e *RPCError) Error() string {
 	msg := e.Message
 	if len(msg) > 512 {
-		msg = msg[:512] + "...(truncated)"
+		runes := []rune(msg)
+		if len(runes) > 512 {
+			runes = runes[:512]
+		}
+		msg = string(runes) + "...(truncated)"
 	}
 	return fmt.Sprintf("RPC error %d: %s", e.Code, msg)
 }
@@ -166,6 +170,11 @@ func WithRequestTimeout(d time.Duration) Option {
 // exhausting the embedding application's memory.
 func WithMaxResponseBytes(n int64) Option {
 	return func(c *Client) {
+		if n <= 0 {
+			// A non-positive cap would fail every call; fall back to the
+			// default so a misconfiguration cannot cause a total RPC outage.
+			n = DefaultMaxResponseBytes
+		}
 		c.maxResponseBytes = n
 	}
 }
@@ -244,6 +253,13 @@ func (c *Client) callWithNullPolicy(ctx context.Context, method string, params, 
 
 	// Bound every read: a reply larger than the cap fails with
 	// ErrResponseTooLarge instead of exhausting the application's memory.
+	if resp.StatusCode >= 400 {
+		// The daemon answers JSON-RPC over HTTP 200; a 4xx/5xx status is
+		// infrastructure noise (proxies, gateways) and is not decoded as
+		// daemon truth.
+		return fmt.Errorf("node: daemon replied with HTTP status %d", resp.StatusCode)
+	}
+
 	br := &boundedReader{r: resp.Body, remaining: c.maxResponseBytes}
 
 	var rpcResp rpcResponse

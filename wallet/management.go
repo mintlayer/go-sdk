@@ -14,6 +14,14 @@ func (c *Client) CreateWallet(ctx context.Context, params CreateWalletParams) (*
 	if err := requireID("path", params.Path); err != nil {
 		return nil, err
 	}
+	// A caller-supplied mnemonic must not be blank: consistent with
+	// RecoverWallet, the daemon would reject it server-side, and passing it
+	// through would round-trip a known-invalid wallet.
+	if params.Mnemonic != nil {
+		if err := requireID("mnemonic", *params.Mnemonic); err != nil {
+			return nil, err
+		}
+	}
 	var result CreateWalletResult
 	if err := c.call(ctx, "wallet_create", params, &result); err != nil {
 		return nil, err

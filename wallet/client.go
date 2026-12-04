@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -97,7 +98,11 @@ type RPCError struct {
 func (e *RPCError) Error() string {
 	msg := e.Message
 	if len(msg) > 512 {
-		msg = msg[:512] + "...(truncated)"
+		runes := []rune(msg)
+		if len(runes) > 512 {
+			runes = runes[:512]
+		}
+		msg = strings.ToValidUTF8(string(runes), "\uFFFD") + "...(truncated)"
 	}
 	return fmt.Sprintf("RPC error %d: %s", e.Code, msg)
 }
@@ -159,6 +164,11 @@ func WithRequestTimeout(d time.Duration) Option {
 // will read; replies beyond the cap fail with ErrResponseTooLarge.
 func WithMaxResponseBytes(n int64) Option {
 	return func(c *Client) {
+		if n <= 0 {
+			// A non-positive cap would fail every call; fall back to the
+			// default so a misconfiguration cannot cause a total RPC outage.
+			n = DefaultMaxResponseBytes
+		}
 		c.maxResponseBytes = n
 	}
 }
@@ -230,11 +240,17 @@ func (c *Client) call(ctx context.Context, method string, params, out any) error
 	}
 	defer resp.Body.Close()
 
-	// The wallet daemon answers JSON-RPC over HTTP 200; a 4xx/5xx status is
-	// infrastructure noise (proxies, gateways) that must not be decoded as
-	// daemon truth (a hostile 500 with a cached old body would otherwise look
-	// like a fresh reply).
+	// Non-200 transports: some daemons and gateways pair 4xx/5xx with a
+	// structured JSON-RPC error body (method not found, auth failure); decode
+	// it when possible so callers keep *RPCError classification, and fall
+	// back to a status error when the body is not usable. A hostile body
+	// cannot smuggle success: the result member is only honored on 200.
 	if resp.StatusCode >= 400 {
+		eb := &boundedReader{r: resp.Body, remaining: c.maxResponseBytes}
+		var errResp rpcResponse
+		if err := json.NewDecoder(eb).Decode(&errResp); err == nil && errResp.Error != nil {
+			return errResp.Error
+		}
 		return fmt.Errorf("wallet: daemon replied with HTTP status %d", resp.StatusCode)
 	}
 

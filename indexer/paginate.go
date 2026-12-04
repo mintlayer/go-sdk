@@ -248,7 +248,7 @@ func getPage[T any](ctx context.Context, c *Client, path string, query url.Value
 // cannot make progress). Both fail with ErrWalkLimitExceeded.
 func boundedFetcher[T any](p *listParams, fetch pageFetcher[T]) pageFetcher[T] {
 	pages := 0
-	lastIssued := ""
+	issued := map[string]bool{}
 	return func(ctx context.Context, cursor *string) ([]T, *string, bool, error) {
 		if pages >= p.maxWalkPages {
 			return nil, nil, false, fmt.Errorf("%w: %d pages fetched (limit %d); use WithMaxWalkPages to raise it", ErrWalkLimitExceeded, pages, p.maxWalkPages)
@@ -258,11 +258,14 @@ func boundedFetcher[T any](p *listParams, fetch pageFetcher[T]) pageFetcher[T] {
 			return nil, nil, false, err
 		}
 		pages++
-		if next != nil && *next != "" && *next == lastIssued {
-			return nil, nil, false, fmt.Errorf("%w: server re-issued the same cursor", ErrWalkLimitExceeded)
+		// The set catches cycles of any length (A, B, A, B, ... evades a
+		// previous-only comparison); the budget above remains the backstop
+		// for unbounded distinct cursors. Memory is bounded by the budget.
+		if next != nil && *next != "" && issued[*next] {
+			return nil, nil, false, fmt.Errorf("%w: server re-issued cursor %q", ErrWalkLimitExceeded, *next)
 		}
 		if next != nil {
-			lastIssued = *next
+			issued[*next] = true
 		}
 		return items, next, truncated, nil
 	}
