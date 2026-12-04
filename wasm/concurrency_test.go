@@ -67,7 +67,7 @@ func TestConcurrentGuestAccess(t *testing.T) {
 						return
 					}
 					// NOTE: methods taking array parameters ([][]byte or []string,
-				// e.g.
+					// e.g.
 					// EncodeSignedTransactionIntent) are intentionally NOT mixed
 					// into this storm: interleaving array-taking calls with other
 					// calls is known to fail cleanly with a guest table-access

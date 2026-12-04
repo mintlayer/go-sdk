@@ -9,6 +9,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+#### wasm package (`github.com/mintlayer/go-sdk/wasm`)
+
+- Witness/signing calls with the zero-value `TxAdditionalInfo` failed: nil maps
+  marshalled as JSON `null`, which the guest rejects. The zero value now encodes
+  correctly as empty maps.
+
 ### Changed
 
 #### wasm package (`github.com/mintlayer/go-sdk/wasm`) and dependencies
