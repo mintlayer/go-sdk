@@ -325,9 +325,10 @@ func TestCreateOrder_TokenSideWithoutIDFailsBeforeSend(t *testing.T) {
 
 	c := wallet.New(srv.URL)
 	_, err := c.CreateOrder(context.Background(), wallet.CreateOrderParams{
-		Account: 0,
-		Ask:     wallet.OutputValue{Coin: true, Amount: wallet.Amount{Atoms: "1"}},
-		Give:    wallet.OutputValue{Amount: wallet.Amount{Atoms: "2"}}, // no TokenID
+		Account:         0,
+		Ask:             wallet.OutputValue{Coin: true, Amount: wallet.Amount{Atoms: "1"}},
+		Give:            wallet.OutputValue{Amount: wallet.Amount{Atoms: "2"}}, // no TokenID
+		ConcludeAddress: "tmltool1conclude",
 	})
 	if err == nil {
 		t.Fatal("expected error for token side without TokenID, got nil")
@@ -756,8 +757,9 @@ func TestOrderMethods_RPCErrorPropagates(t *testing.T) {
 
 	t.Run("CreateOrder", func(t *testing.T) {
 		got, err := c.CreateOrder(context.Background(), wallet.CreateOrderParams{
-			Ask:  wallet.OutputValue{Coin: true, Amount: wallet.Amount{Atoms: "1"}},
-			Give: wallet.OutputValue{Coin: true, Amount: wallet.Amount{Atoms: "2"}},
+			Ask:             wallet.OutputValue{Coin: true, Amount: wallet.Amount{Atoms: "1"}},
+			Give:            wallet.OutputValue{Coin: true, Amount: wallet.Amount{Atoms: "2"}},
+			ConcludeAddress: "tmltool1conclude",
 		})
 		assertRPCError(t, err)
 		if got != nil {

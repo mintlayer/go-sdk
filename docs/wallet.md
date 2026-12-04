@@ -421,4 +421,9 @@ sentinel error (test with `errors.Is`):
 
 Void methods (no `out` parameter) still require the `result` member to be
 present; `{"result": null}` is the compliant reply for a method that returns
-nothing.
+nothing. Replies whose data is missing required fields (for example a null
+balance in `staking_pool_balance`) fail with `ErrMissingData` rather than
+returning a partially empty result object. Required identifier arguments
+(transaction ids, addresses, pool, delegation, order, and token ids, public
+key hex, hex payloads) are validated client-side and fail before any request
+is sent.

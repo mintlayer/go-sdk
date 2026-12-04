@@ -381,6 +381,7 @@ Pass the network constant to any function that derives addresses or encodes tran
 - `node.ErrNoResult` / `wallet.ErrNoResult` — reply carried no `result` member; hostile, truncated, or non-conformant replies never decode as success with zero-value data
 - `node.ErrNullResult` / `wallet.ErrNullResult` — explicit `null` result on a method expecting data (twelve documented node nullable lookups decode null into a pointer instead; see docs/node.md)
 - `node.ErrProtocolViolation` / `wallet.ErrProtocolViolation` — response `id` mismatch, wrong `jsonrpc` version, structurally invalid envelope, or trailing data after the response
+- `wallet.ErrMissingData` — reply was a valid success envelope but is missing required fields (e.g. a null pool balance)
 - `indexer.HTTPError` — non-2xx HTTP response from the indexer (`StatusCode`, `Body`, `Message`, `Kind`); every `Kind` other than `ErrorKindOther` has an `errors.Is` sentinel (e.g. `indexer.ErrInvalidCursor`, `indexer.ErrInvalidNumItems`, `indexer.ErrTokenNotFound`)
 - `indexer.RequestError` — request rejected client-side before it was sent (invalid `WithItems`/`WithCursor`/`WithSide`/… value or combination), with `Option` and `Reason`
 - WASM errors are plain `error` values with a descriptive message prefixed by `mintlayer:`.

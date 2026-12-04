@@ -35,6 +35,13 @@ var (
 	// ErrProtocolViolation is returned when the reply violates the protocol
 	// in another way: wrong version, id mismatch, or trailing data.
 	ErrProtocolViolation = errors.New("jsonrpc: protocol violation")
+
+	// ErrMissingData is returned when a reply decodes successfully but omits
+	// required data: a hostile, compromised, or truncated daemon can drop
+	// fields, which would otherwise surface as nil pointers or zero values
+	// that crash or mislead embedding applications. The error text names the
+	// missing field, and errors.Is still matches the sentinel.
+	ErrMissingData = errors.New("wallet: daemon reply is missing required data")
 )
 
 // nullResult matches a literal JSON null result value.

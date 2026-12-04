@@ -30,10 +30,18 @@ with zero-value data now fail with sentinel errors (test with `errors.Is`):
   data after the response. Replies whose `id` cannot be tied to the request, including
   `null`-id replies, are always rejected.
 
+#### Wallet client (`github.com/mintlayer/go-sdk/wallet`)
+
+- Replies missing required data (for example a `null` balance in `staking_pool_balance`)
+  now fail with `ErrMissingData` instead of returning a partially empty result object.
+- Required identifier arguments (transaction, delegation, pool, and order ids, addresses,
+  token ids, public key hex, hex payloads, and fill amounts) are validated client-side;
+  empty or whitespace-only values fail before any request is sent.
+
 ### Added
 
 - `node` and `wallet`: sentinel errors `ErrNoResult`, `ErrNullResult`, `ErrProtocolViolation`;
-  strict-envelope regression suites.
+  `wallet.ErrMissingData`; strict-envelope, reply-validation, and argument-guard regression suites.
 
 #### Indexer client (`github.com/mintlayer/go-sdk/indexer`)
 
