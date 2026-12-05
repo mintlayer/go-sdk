@@ -122,6 +122,22 @@ func TestNodeWalletFloorSurvivesWithHTTPClient(t *testing.T) {
 	}
 }
 
+// TestIndexerTrailingDataSentinel pins the new sentinel: in-budget trailing
+// bytes after the decoded value fail with ErrTrailingData.
+func TestIndexerTrailingDataSentinel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null} trailing-junk`))
+	}))
+	defer srv.Close()
+
+	c := indexer.New(srv.URL)
+	_, err := c.GetTip(context.Background())
+	if !errors.Is(err, indexer.ErrTrailingData) {
+		t.Fatalf("expected ErrTrailingData, got: %v", err)
+	}
+}
+
 // TestIndexerRawGetCapped pins the cap on the paginator's raw fetch path.
 func TestIndexerRawGetCapped(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -135,5 +151,20 @@ func TestIndexerRawGetCapped(t *testing.T) {
 	_, err := pager.NextPage(context.Background())
 	if !errors.Is(err, indexer.ErrResponseTooLarge) {
 		t.Fatalf("expected ErrResponseTooLarge, got: %v", err)
+	}
+}
+
+// TestIndexerExactCapReplyBoundary pins the exact-cap boundary (see the node
+// package test for the full rationale).
+func TestIndexerExactCapReplyBoundary(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null,"padding":"` + strings.Repeat("x", 1024-44) + `"}`))
+	}))
+	defer srv.Close()
+
+	c := indexer.New(srv.URL, indexer.WithMaxResponseBytes(1024))
+	if _, err := c.GetTip(context.Background()); err != nil {
+		t.Fatalf("exact-cap reply must succeed, got: %v", err)
 	}
 }

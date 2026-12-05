@@ -24,7 +24,9 @@ import (
 var wasmBytes []byte
 
 // Client provides access to all Mintlayer WASM functions.
-// A Client instance is safe for concurrent use by multiple goroutines.
+// A Client instance is safe for concurrent use by multiple goroutines, with
+// one carve-out: interleaving array-taking methods (see "Known limitation"
+// below) with other calls fails cleanly with a guest error.
 // The zero value is not usable; construct with New. Every exported method
 // serializes on c.mu: the embedded guest runtime (linear memory, heap
 // allocator, externref table) is not safe for concurrent use, and per-call
@@ -63,6 +65,11 @@ func New(ctx context.Context) (*Client, error) {
 		rt.Close(ctx)
 		return nil, fmt.Errorf("mintlayer: instantiate wasm: %w", err)
 	}
+
+	// Fail fast at construction if the wazero internals the externref shim
+	// reaches into have changed shape: probing here turns a mid-call panic in
+	// production into a startup panic naming the required SDK update.
+	verifyTableInternals(mod)
 
 	return &Client{ctx: ctx, rt: rt, mod: mod}, nil
 }
@@ -601,6 +608,13 @@ func getWASMTableRef(mod api.Module, tableIdx, refIdx uint32) uintptr {
 		return 0
 	}
 	return uintptr(refsSlice.Index(int(refIdx)).Uint())
+}
+
+// verifyTableInternals probes the wazero internals the externref shim relies
+// on at Client construction, so a dependency upgrade that changes their shape
+// fails at New() instead of mid-call in production.
+func verifyTableInternals(mod api.Module) {
+	wasmTableRefsSlice(mod, 0)
 }
 
 // wasmTableRefsSlice returns the reflect.Value of the References slice for a table.

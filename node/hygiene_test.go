@@ -29,6 +29,23 @@ func TestTokensInfoLengthContract(t *testing.T) {
 	}
 }
 
+// TestTokensInfoNullElementRejected pins the null-element rejection: a null
+// entry inside the reply array must error with its position instead of
+// decoding into a zero-value TokenInfo.
+func TestTokensInfoNullElementRejected(t *testing.T) {
+	srv := rpcHandler(t, []any{
+		map[string]any{"token_id": "tok1"},
+		nil,
+	})
+	defer srv.Close()
+
+	c := node.New(srv.URL)
+	_, err := c.TokensInfo(context.Background(), []string{"tok1", "tok2"})
+	if err == nil || !strings.Contains(err.Error(), "position 1") {
+		t.Fatalf("expected null-entry error at position 1, got: %v", err)
+	}
+}
+
 // TestRPCErrorMessageTruncation pins that the rendered RPC error truncates
 // very long daemon messages (log-forging bound).
 func TestRPCErrorMessageTruncation(t *testing.T) {

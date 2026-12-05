@@ -48,7 +48,7 @@ var (
 var nullResult = []byte("null")
 
 // boundedReader caps cumulative reads at remaining bytes. Read errors with
-// errResponseTooLarge once the cap is hit, so oversized replies surface as
+// ErrResponseTooLarge once the cap is hit, so oversized replies surface as
 // ErrResponseTooLarge rather than truncated-decode errors. A reply of exactly
 // cap bytes decodes normally for object/array shapes; a top-level scalar
 // exactly cap bytes long is rejected (the decoder needs one trailing byte
@@ -61,8 +61,19 @@ type boundedReader struct {
 
 func (b *boundedReader) Read(p []byte) (int, error) {
 	if b.remaining <= 0 {
-		b.exceeded = true
-		return 0, errResponseTooLarge
+		// Distinguish true EOF (reply ended exactly at the cap — legal) from
+		// over-cap data, by probing the underlying reader with a 1-byte
+		// throwaway read. The probed byte is discarded and nothing retained.
+		var probe [1]byte
+		n, perr := b.r.Read(probe[:])
+		if n > 0 || perr == nil {
+			b.exceeded = true
+			return 0, ErrResponseTooLarge
+		}
+		if perr == io.EOF {
+			return 0, io.EOF
+		}
+		return 0, perr
 	}
 	if int64(len(p)) > b.remaining {
 		p = p[:b.remaining]
@@ -72,7 +83,29 @@ func (b *boundedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-var errResponseTooLarge = errors.New("response exceeds size cap")
+// drainPostValue verifies nothing follows the decoded JSON value. It checks
+// both the decoder's buffered remainder and the rest of the body (bounded by
+// the remaining budget), and is fail-closed in every over-cap shape: trailing
+// bytes within the budget fail as ErrProtocolViolation, bytes past the budget
+// fail as ErrResponseTooLarge, and — unlike json.Decoder.More() — it cannot
+// silently swallow a refused read.
+func (b *boundedReader) drainPostValue(dec *json.Decoder) error {
+	var rest bytes.Buffer
+	if _, err := rest.ReadFrom(dec.Buffered()); err != nil {
+		return fmt.Errorf("read buffered remainder: %w", err)
+	}
+	if n, err := io.Copy(&rest, io.LimitReader(b.r, int64(b.remaining)+1)); err != nil && err != io.EOF {
+		return fmt.Errorf("read reply tail: %w", err)
+	} else if n > int64(b.remaining) {
+		// More data than the remaining budget: the reply is over-cap.
+		return ErrResponseTooLarge
+	}
+	trimmed := bytes.TrimLeft(rest.Bytes(), " \t\r\n")
+	if len(trimmed) > 0 {
+		return fmt.Errorf("%w: trailing data after JSON-RPC response", ErrProtocolViolation)
+	}
+	return nil
+}
 
 // RPCError is returned when the node daemon replies with a JSON-RPC error object.
 type RPCError struct {
@@ -277,8 +310,12 @@ func (c *Client) callWithNullPolicy(ctx context.Context, method string, params, 
 		}
 		return fmt.Errorf("decode response: %w", err)
 	}
-	if dec.More() {
-		return fmt.Errorf("%w: trailing data after JSON-RPC response", ErrProtocolViolation)
+	// Exactly one JSON value must make up the reply. Draining the remainder
+	// is fail-closed in every over-cap shape: trailing data within the cap is
+	// a protocol violation, bytes past the cap are ErrResponseTooLarge — and
+	// unlike More(), the drain cannot silently swallow a refused read.
+	if err := br.drainPostValue(dec); err != nil {
+		return err
 	}
 	if rpcResp.JSONRPC != "2.0" {
 		// The version value is attacker-controlled; do not echo it into logs.

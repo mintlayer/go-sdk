@@ -187,7 +187,10 @@ func (c *Client) TokenInfo(ctx context.Context, tokenID string) (*TokenInfo, err
 // TokensInfo is the batch version of TokenInfo. Returns one entry per requested
 // token id in the same order.
 func (c *Client) TokensInfo(ctx context.Context, tokenIDs []string) ([]TokenInfo, error) {
-	var result []TokenInfo
+	// Decode through pointers so a JSON null element surfaces as nil instead
+	// of silently becoming a zero-value entry that positional callers would
+	// consume as valid token data.
+	var result []*TokenInfo
 	params := struct {
 		TokenIDs []string `json:"token_ids"`
 	}{TokenIDs: tokenIDs}
@@ -200,7 +203,14 @@ func (c *Client) TokensInfo(ctx context.Context, tokenIDs []string) ([]TokenInfo
 	if len(result) != len(tokenIDs) {
 		return nil, fmt.Errorf("tokens_info: got %d entries for %d ids", len(result), len(tokenIDs))
 	}
-	return result, nil
+	out := make([]TokenInfo, len(result))
+	for i, entry := range result {
+		if entry == nil {
+			return nil, fmt.Errorf("tokens_info: null entry at position %d", i)
+		}
+		out[i] = *entry
+	}
+	return out, nil
 }
 
 // OrderInfo returns the current state of an on-chain order.

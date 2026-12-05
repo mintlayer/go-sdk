@@ -22,6 +22,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `DefaultRequestTimeout` (60 s; `WithRequestTimeout` to override or disable)
   in all three clients — a hung server can no longer stall a call forever when
   `WithHTTPClient` removed the built-in timeout.
+- Indexer: new `ErrTrailingData` sentinel — replies carrying bytes after the
+  decoded JSON value now fail (previously silently accepted within the size
+  budget); replies whose length exactly equals the size cap are correctly
+  accepted (boundary probed).
+- wasm: `New()` validates the wazero internals the externref shim relies on,
+  failing at construction with a clear message if a future wazero upgrade
+  changes their shape.
 - Wallet client: HTTP 4xx/5xx statuses now fail the call before decoding
   (previously a proxy/gateway error page or a hostile 500 with a cached body
   could be decoded as daemon truth).

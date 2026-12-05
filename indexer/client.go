@@ -9,6 +9,7 @@
 package indexer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,14 +37,11 @@ type HTTPError struct {
 }
 
 func (e *HTTPError) Error() string {
-	body := e.Body
-	if len(body) > 256 {
-		runes := []rune(body)
-		if len(runes) > 256 {
-			runes = runes[:256]
-		}
-		body = string(runes) + "...(truncated)"
+	runes := []rune(e.Body)
+	if len(runes) <= 256 {
+		return fmt.Sprintf("HTTP %d: %s", e.StatusCode, e.Body)
 	}
+	body := string(runes[:256]) + "...(truncated)"
 	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, body)
 }
 
@@ -63,13 +61,19 @@ const DefaultMaxResponseBytes = 64 << 20 // 64 MiB
 
 // ErrResponseTooLarge is returned when a reply exceeds the client's response
 // size cap (WithMaxResponseBytes). Note the exact-cap edge: a reply whose
-// length is exactly the cap decodes normally for object/array shapes; a
-// top-level scalar exactly cap bytes long is rejected (the decoder needs one
-// trailing byte to finish). At the 64 MiB default this is theoretical.
+// length is exactly the cap decodes normally (the refused read probes the
+// underlying stream: EOF at the boundary is legal, any byte means over-cap).
+// At the 64 MiB default this is theoretical.
 var ErrResponseTooLarge = errors.New("indexer: response exceeds the size cap")
 
+// ErrTrailingData is returned when a reply carries bytes beyond the decoded
+// JSON value: trailing data is either a protocol violation (within the size
+// budget) or an over-cap reply (past it, in which case
+// ErrResponseTooLarge is returned instead). Test with errors.Is.
+var ErrTrailingData = errors.New("indexer: trailing data after JSON response")
+
 // boundedReader caps cumulative reads at remaining bytes, failing with
-// errTooLarge once the cap is hit.
+// ErrResponseTooLarge once the cap is hit.
 type boundedReader struct {
 	r         io.Reader
 	remaining int64
@@ -78,8 +82,19 @@ type boundedReader struct {
 
 func (b *boundedReader) Read(p []byte) (int, error) {
 	if b.remaining <= 0 {
-		b.exceeded = true
-		return 0, errTooLarge
+		// Distinguish true EOF (reply ended exactly at the cap — legal) from
+		// over-cap data, by probing the underlying reader with a 1-byte
+		// throwaway read. The probed byte is discarded and nothing retained.
+		var probe [1]byte
+		n, perr := b.r.Read(probe[:])
+		if n > 0 || perr == nil {
+			b.exceeded = true
+			return 0, ErrResponseTooLarge
+		}
+		if perr == io.EOF {
+			return 0, io.EOF
+		}
+		return 0, perr
 	}
 	if int64(len(p)) > b.remaining {
 		p = p[:b.remaining]
@@ -89,7 +104,25 @@ func (b *boundedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-var errTooLarge = errors.New("response exceeds size cap")
+// drainPostValue verifies nothing follows the decoded JSON value (fail-closed
+// in every over-cap shape; see node/client.go).
+func (b *boundedReader) drainPostValue(dec *json.Decoder) error {
+	var rest bytes.Buffer
+	if _, err := rest.ReadFrom(dec.Buffered()); err != nil {
+		return fmt.Errorf("read buffered remainder: %w", err)
+	}
+	if n, err := io.Copy(&rest, io.LimitReader(b.r, int64(b.remaining)+1)); err != nil && err != io.EOF {
+		return fmt.Errorf("read reply tail: %w", err)
+	} else if n > int64(b.remaining) {
+		// More data than the remaining budget: the reply is over-cap.
+		return ErrResponseTooLarge
+	}
+	trimmed := bytes.TrimLeft(rest.Bytes(), " \t\r\n")
+	if len(trimmed) > 0 {
+		return fmt.Errorf("%w: trailing data after JSON response", ErrTrailingData)
+	}
+	return nil
+}
 
 // maxErrorBodyBytes caps how much of an error body is retained in
 // HTTPError.Body (diagnosability without unbounded retention).
@@ -194,11 +227,18 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	}
 
 	if out != nil {
-		if err := json.NewDecoder(br).Decode(out); err != nil {
+		dec := json.NewDecoder(br)
+		if err := dec.Decode(out); err != nil {
 			if br.exceeded {
 				return ErrResponseTooLarge
 			}
 			return fmt.Errorf("decode response: %w", err)
+		}
+		// Exactly one JSON value must make up the reply: trailing bytes within
+		// the budget are ErrTrailingData; bytes past the budget exceed the size
+		// cap. Both fail closed (see node/client.go drainPostValue).
+		if err := br.drainPostValue(dec); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -237,11 +277,16 @@ func (c *Client) post(ctx context.Context, path string, body string, out any) er
 	}
 
 	if out != nil {
-		if err := json.NewDecoder(br).Decode(out); err != nil {
+		dec := json.NewDecoder(br)
+		if err := dec.Decode(out); err != nil {
 			if br.exceeded {
 				return ErrResponseTooLarge
 			}
 			return fmt.Errorf("decode response: %w", err)
+		}
+		// Exactly one JSON value must make up the reply (see get).
+		if err := br.drainPostValue(dec); err != nil {
+			return err
 		}
 	}
 	return nil
