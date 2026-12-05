@@ -96,19 +96,19 @@ func PoolsPager(c *Client, opts ...ListOption) *Pager[Pool] {
 	if p.sort != "" && p.sort != SortByHeight {
 		return fail[Pool](&RequestError{Option: "WithSort", Reason: "pools cursor walks require the default by_height sort; use ListPoolsPage for other sort orders"})
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]Pool, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]Pool, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
 		}
 		return c.fetchPools(ctx, fetch)
-	})
+	}))
 }
 
 // GetPool returns a single staking pool by id (bech32).
 func (c *Client) GetPool(ctx context.Context, id string) (*Pool, error) {
 	var result Pool
-	if err := c.get(ctx, fmt.Sprintf("/pool/%s", id), nil, &result); err != nil {
+	if err := c.get(ctx, fmt.Sprintf("/pool/%s", url.PathEscape(id)), nil, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
@@ -124,7 +124,7 @@ func (c *Client) GetPoolBlockStats(ctx context.Context, id string, from, to time
 	var result struct {
 		BlockCount uint64 `json:"block_count"`
 	}
-	if err := c.get(ctx, fmt.Sprintf("/pool/%s/block-stats", id), q, &result); err != nil {
+	if err := c.get(ctx, fmt.Sprintf("/pool/%s/block-stats", url.PathEscape(id)), q, &result); err != nil {
 		return 0, err
 	}
 	return result.BlockCount, nil
@@ -133,7 +133,7 @@ func (c *Client) GetPoolBlockStats(ctx context.Context, id string, from, to time
 // GetPoolDelegations returns all delegations in a pool.
 func (c *Client) GetPoolDelegations(ctx context.Context, id string) ([]PoolDelegation, error) {
 	var result []PoolDelegation
-	if err := c.get(ctx, fmt.Sprintf("/pool/%s/delegations", id), nil, &result); err != nil {
+	if err := c.get(ctx, fmt.Sprintf("/pool/%s/delegations", url.PathEscape(id)), nil, &result); err != nil {
 		return nil, err
 	}
 	return result, nil

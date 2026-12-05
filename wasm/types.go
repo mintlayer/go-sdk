@@ -138,7 +138,28 @@ type OrderInfo struct {
 
 // TxAdditionalInfo provides out-of-band data (pool/order state) needed when signing
 // transactions that spend pool or order UTXOs.
+//
+// The zero value is fully usable: it marshals as {"pool_info":{},"order_info":{}}
+// (empty maps, not null), which is the correct encoding for transactions that
+// spend no pool or order UTXOs. A custom MarshalJSON is required because Go
+// marshals nil maps as null, which the guest rejects — without it, every
+// witness/signing call on the zero value failed.
 type TxAdditionalInfo struct {
 	PoolInfo  map[string]PoolInfo  `json:"pool_info"`
 	OrderInfo map[string]OrderInfo `json:"order_info"`
+}
+
+// MarshalJSON always emits empty maps for nil maps so the guest decoder
+// receives well-formed objects.
+func (i TxAdditionalInfo) MarshalJSON() ([]byte, error) {
+	pool := i.PoolInfo
+	if pool == nil {
+		pool = map[string]PoolInfo{}
+	}
+	order := i.OrderInfo
+	if order == nil {
+		order = map[string]OrderInfo{}
+	}
+	type alias TxAdditionalInfo
+	return json.Marshal(alias{PoolInfo: pool, OrderInfo: order})
 }

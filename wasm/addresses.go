@@ -8,6 +8,8 @@ package mintlayer
 
 // EncodeDestination encodes a bech32m address string into a binary destination.
 func (c *Client) EncodeDestination(address string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeString(address)
 	if err != nil {
 		return nil, err
@@ -18,6 +20,8 @@ func (c *Client) EncodeDestination(address string, network Network) ([]byte, err
 
 // PubkeyToPubkeyHashAddress derives a pay-to-public-key-hash bech32m address.
 func (c *Client) PubkeyToPubkeyHashAddress(pubkey []byte, network Network) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(pubkey)
 	if err != nil {
 		return "", err
@@ -29,6 +33,8 @@ func (c *Client) PubkeyToPubkeyHashAddress(pubkey []byte, network Network) (stri
 // EncodeMultisigChallenge encodes a multisig challenge (script) into binary.
 // pubkeys is the concatenated encoded public keys.
 func (c *Client) EncodeMultisigChallenge(pubkeys []byte, minRequiredSignatures uint32, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(pubkeys)
 	if err != nil {
 		return nil, err
@@ -40,6 +46,8 @@ func (c *Client) EncodeMultisigChallenge(pubkeys []byte, minRequiredSignatures u
 // MultisigChallengeToAddress converts a binary multisig challenge into its
 // bech32m address.
 func (c *Client) MultisigChallengeToAddress(challenge []byte, network Network) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(challenge)
 	if err != nil {
 		return "", err

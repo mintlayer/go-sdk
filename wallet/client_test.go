@@ -162,6 +162,27 @@ func TestCreateWallet(t *testing.T) {
 	}
 }
 
+// TestCreateWalletStoreSeedPhraseNoMnemonicInReply pins the documented
+// StoreSeedPhrase carve-out: when the phrase is persisted on disk the daemon
+// may omit it from the reply, and the SDK must accept the empty result
+// instead of demanding the mnemonic.
+func TestCreateWalletStoreSeedPhraseNoMnemonicInReply(t *testing.T) {
+	srv := rpcHandler(t, map[string]any{})
+	defer srv.Close()
+
+	c := wallet.New(srv.URL)
+	got, err := c.CreateWallet(context.Background(), wallet.CreateWalletParams{
+		Path:            "/tmp/test.db",
+		StoreSeedPhrase: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateWallet: %v", err)
+	}
+	if got.Mnemonic != nil {
+		t.Fatalf("expected nil mnemonic for store-on-disk wallet, got %+v", got.Mnemonic)
+	}
+}
+
 func TestRecoverWallet(t *testing.T) {
 	srv := rpcHandler(t, nil)
 	defer srv.Close()
@@ -576,8 +597,11 @@ func TestSignRawTransaction(t *testing.T) {
 }
 
 func TestInspectTransaction(t *testing.T) {
+	// Fees are part of the documented reply ("returns input count, signature
+	// count, and fees"); the client rejects replies without them.
 	result := wallet.TxInspection{
 		Stats: wallet.TxStats{NumInputs: 2, TotalSignatures: 2},
+		Fees:  &wallet.FeesBreakdown{Coins: wallet.Amount{Atoms: "1000"}},
 	}
 	srv := rpcHandler(t, result)
 	defer srv.Close()

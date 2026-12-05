@@ -235,7 +235,7 @@ type CoinStats struct {
 
 // Holder is one entry of the coin/token holders listing
 // (ListCoinHolders / ListTokenHolders). Amount.Decimal is rendered with the
-// decimals of the listed currency: 9 for the native coin, the token's
+// decimals of the listed currency: 11 for the native coin, the token's
 // number_of_decimals for tokens.
 type Holder struct {
 	Address string `json:"address"`

@@ -8,6 +8,7 @@ package indexer
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -66,6 +67,13 @@ func (n *PerThousand) UnmarshalJSON(b []byte) error {
 	f, err := strconv.ParseFloat(s, 64)
 	if err != nil {
 		return fmt.Errorf("PerThousand: %w", err)
+	}
+	// Go's ParseFloat also accepts NaN, infinities, and hexadecimal float
+	// literals ("0x1p-2"); none of those are valid per-thousand ratios, and
+	// letting them through poisons every downstream ratio decision.
+	lower := strings.ToLower(s)
+	if math.IsNaN(f) || math.IsInf(f, 0) || strings.Contains(lower, "0x") || strings.Contains(lower, "p") {
+		return fmt.Errorf("PerThousand: not a finite decimal number %q", s)
 	}
 	*n = PerThousand(f)
 	return nil

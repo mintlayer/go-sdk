@@ -64,6 +64,8 @@ type listParams struct {
 	offsetMode string
 	side       string
 
+	maxWalkPages int
+
 	set listParam
 }
 
@@ -180,9 +182,23 @@ func WithSide(side string) ListOption {
 	}
 }
 
+// WithMaxWalkPages caps how many pages a pager built from these options will
+// fetch before failing with ErrWalkLimitExceeded. It bounds walks against a
+// hostile or non-conformant server that keeps issuing a non-empty next
+// cursor. The default is DefaultMaxWalkPages.
+func WithMaxWalkPages(n int) ListOption {
+	return func(p *listParams) error {
+		if n < 1 {
+			return &RequestError{Option: "WithMaxWalkPages", Reason: fmt.Sprintf("max pages must be at least 1, got %d", n)}
+		}
+		p.maxWalkPages = n
+		return nil
+	}
+}
+
 // applyListOptions folds opts over a fresh listParams, preserving the first error.
 func applyListOptions(opts []ListOption) (*listParams, error) {
-	p := &listParams{}
+	p := &listParams{maxWalkPages: DefaultMaxWalkPages}
 	for _, opt := range opts {
 		if opt == nil {
 			continue

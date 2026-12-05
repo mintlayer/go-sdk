@@ -9,7 +9,100 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+#### HTTP clients (`node`, `wallet`, `indexer`)
+
+- Response size caps: every reply read is bounded (`WithMaxResponseBytes`,
+  defaults 64 MiB for node/indexer and 16 MiB for wallet); oversized replies
+  fail with `ErrResponseTooLarge` (node/wallet/indexer sentinels) instead of
+  risking memory exhaustion. Error bodies retained in `indexer.HTTPError.Body`
+  are additionally capped at 4 KiB.
+- Deadline floor: requests whose context carries no deadline are bounded by
+  `DefaultRequestTimeout` (60 s; `WithRequestTimeout` to override or disable)
+  in all three clients — a hung server can no longer stall a call forever when
+  `WithHTTPClient` removed the built-in timeout.
+- Indexer: new `ErrTrailingData` sentinel — replies carrying bytes after the
+  decoded JSON value now fail (previously silently accepted within the size
+  budget); replies whose length exactly equals the size cap are correctly
+  accepted (boundary probed).
+- wasm: `New()` validates the wazero internals the externref shim relies on,
+  failing at construction with a clear message if a future wazero upgrade
+  changes their shape.
+- Wallet client: HTTP 4xx/5xx statuses now fail the call before decoding
+  (previously a proxy/gateway error page or a hostile 500 with a cached body
+  could be decoded as daemon truth).
+
+#### Numeric seam and protocol hygiene (`indexer`, `node`, `wallet`, `wasm`)
+
+- `PerThousand` rejects non-finite encodings (NaN, infinities, hexadecimal
+  float literals) that Go's `ParseFloat` accepts but no per-thousand ratio
+  legitimately uses.
+- All id-bearing indexer paths are URL-escaped (previously only the order-book
+  pair and token-holders paths were), so separator injection (`/`, `?`, `#`) cannot redirect a
+  request to a different endpoint. Dot-only segments in caller-supplied ids
+  (`.` / `..`) remain caller-input validation territory.
+- `TokensInfo` enforces the daemon contract (one entry per requested id);
+  `HTTPError.Error()` truncates very long bodies and `RPCError.Error()`
+  truncates very long daemon messages (log-forging bound; the retained fields
+  are unchanged and already size-capped).
+- Removed a leftover debug print from the wasm host; the RNG fill now fails
+  loudly on partial writes instead of leaving a zero-filled buffer.
+
+### Fixed
+
+#### wasm package (`github.com/mintlayer/go-sdk/wasm`)
+
+- Witness/signing calls with the zero-value `TxAdditionalInfo` failed: nil maps
+  marshalled as JSON `null`, which the guest rejects. The zero value now encodes
+  correctly as empty maps.
+
+
+
+#### wasm package (`github.com/mintlayer/go-sdk/wasm`) and dependencies
+
+- Upgraded `github.com/tetratelabs/wazero` from v1.8.0 to v1.12.0: decoding a signed
+  transaction with v1.8.0 crashed the embedding process with an unrecoverable runtime fault
+  (reentrant host callbacks inside the guest engine); fixed upstream since v1.9.0 and
+  verified on v1.12.0. The module's minimum Go version is now 1.25 (was 1.21).
+- The wasm client now serializes all guest-runtime access and decoded JSON documents are
+  returned as copies instead of aliases into guest memory. Concurrency limitation: methods
+  taking array parameters (`EncodeSignedTransactionIntent`, `EstimateTransactionSize`,
+  `VerifyTransactionIntent`) fail cleanly with a guest table-access error when interleaved
+  with other calls on one Client, on all current wazero releases; use them without
+  interleaving or on a dedicated Client.
+
+#### Node and wallet clients (`github.com/mintlayer/go-sdk/node`, `github.com/mintlayer/go-sdk/wallet`)
+
+Strict JSON-RPC 2.0 response validation. Replies that previously decoded as silent success
+with zero-value data now fail with sentinel errors (test with `errors.Is`):
+
+- `ErrNoResult`: the success reply carries no `result` member. Void methods still require
+  the member; `{"result": null}` remains the compliant reply for a method that returns
+  nothing.
+- `ErrNullResult`: explicit `null` result on a typed call, which would silently decode into
+  zero values. Twelve documented node nullable lookups (`BlockIDAtHeight`,
+  `BlockHeightInMainChain`, `GetBlock`, `GetBlockJSON`, `GetUTXO`, `StakePoolBalance`,
+  `StakerBalance`, `PoolDecommissionDestination`, `DelegationShare`, `TokenInfo`,
+  `OrderInfo`, mempool `GetTransaction`) still decode `null` into a Go pointer as
+  "not found".
+- `ErrProtocolViolation`: response `id` mismatch, `jsonrpc` version other than `"2.0"`,
+  structurally invalid envelope (string or out-of-range id, top-level array), or trailing
+  data after the response. Replies whose `id` cannot be tied to the request, including
+  `null`-id replies, are always rejected.
+
+#### Wallet client (`github.com/mintlayer/go-sdk/wallet`)
+
+- Replies missing required data (for example a `null` balance in `staking_pool_balance`)
+  now fail with `ErrMissingData` instead of returning a partially empty result object.
+- Required identifier arguments (transaction, delegation, pool, and order ids, addresses,
+  token ids, public key hex, hex payloads, and fill amounts) are validated client-side;
+  empty or whitespace-only values fail before any request is sent.
+
 ### Added
+
+- `node` and `wallet`: sentinel errors `ErrNoResult`, `ErrNullResult`, `ErrProtocolViolation`;
+  `wallet.ErrMissingData`; strict-envelope, reply-validation, and argument-guard regression suites.
 
 #### Indexer client (`github.com/mintlayer/go-sdk/indexer`)
 
@@ -96,7 +189,7 @@ Initial public release of `github.com/mintlayer/go-sdk`.
 
 #### CI
 - GitHub Actions workflow (`.github/workflows/ci.yml`):
-  - `build` job: `go build ./...` and `go vet` across Go 1.21, 1.22, 1.23.
+  - `build` job: `go build ./...` and `go vet` on Go 1.25.
   - Separate `test-node`, `test-indexer`, `test-wallet`, `test-wasm` jobs for fast per-package feedback.
   - `all-tests` gate job that requires all test jobs to pass.
 

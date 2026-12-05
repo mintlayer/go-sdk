@@ -90,13 +90,13 @@ func TransactionsPager(c *Client, opts ...ListOption) *Pager[Transaction] {
 	if err := p.reject("TransactionsPager", paramSide|paramSort|paramOffsetMode); err != nil {
 		return fail[Transaction](err)
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]Transaction, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]Transaction, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
 		}
 		return c.fetchTransactions(ctx, fetch)
-	})
+	}))
 }
 
 // GetTransaction returns the transaction with the given id (hex).
@@ -104,7 +104,7 @@ func TransactionsPager(c *Client, opts ...ListOption) *Pager[Transaction] {
 // is not yet confirmed.
 func (c *Client) GetTransaction(ctx context.Context, id string) (*Transaction, error) {
 	var result Transaction
-	if err := c.get(ctx, fmt.Sprintf("/transaction/%s", id), nil, &result); err != nil {
+	if err := c.get(ctx, fmt.Sprintf("/transaction/%s", url.PathEscape(id)), nil, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
@@ -114,7 +114,7 @@ func (c *Client) GetTransaction(ctx context.Context, id string) (*Transaction, e
 // Returns an *HTTPError with StatusCode 404 if the transaction is not yet in a block.
 func (c *Client) GetTransactionMerklePath(ctx context.Context, id string) (*MerklePath, error) {
 	var result MerklePath
-	if err := c.get(ctx, fmt.Sprintf("/transaction/%s/merkle-path", id), nil, &result); err != nil {
+	if err := c.get(ctx, fmt.Sprintf("/transaction/%s/merkle-path", url.PathEscape(id)), nil, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
@@ -124,7 +124,7 @@ func (c *Client) GetTransactionMerklePath(ctx context.Context, id string) (*Merk
 // The returned JSON includes a "spent_at_block_height" field (null if unspent).
 func (c *Client) GetTransactionOutput(ctx context.Context, txID string, idx uint32) (json.RawMessage, error) {
 	var result json.RawMessage
-	if err := c.get(ctx, fmt.Sprintf("/transaction/%s/output/%d", txID, idx), nil, &result); err != nil {
+	if err := c.get(ctx, fmt.Sprintf("/transaction/%s/output/%d", url.PathEscape(txID), idx), nil, &result); err != nil {
 		return nil, err
 	}
 	return result, nil

@@ -10,6 +10,8 @@ package mintlayer
 // to produce a valid transaction intent.
 // transactionID should be a hex-encoded transaction ID returned by GetTransactionID.
 func (c *Client) MakeTransactionIntentMessageToSign(intent, transactionID string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	intPtr, intLen, err := c.writeString(intent)
 	if err != nil {
 		return nil, err
@@ -28,6 +30,8 @@ func (c *Client) MakeTransactionIntentMessageToSign(intent, transactionID string
 // signatures is an array of raw signature bytes, one per transaction input, each produced
 // by SignChallenge.
 func (c *Client) EncodeSignedTransactionIntent(signedMessage []byte, signatures [][]byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	msgPtr, msgLen, err := c.writeBytes(signedMessage)
 	if err != nil {
 		return nil, err
@@ -46,6 +50,8 @@ func (c *Client) EncodeSignedTransactionIntent(signedMessage []byte, signatures 
 // encodedSignedIntent must have been produced by EncodeSignedTransactionIntent.
 // inputDestinations contains one bech32m address per transaction input.
 func (c *Client) VerifyTransactionIntent(expectedSignedMessage, encodedSignedIntent []byte, inputDestinations []string, network Network) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	msgPtr, msgLen, err := c.writeBytes(expectedSignedMessage)
 	if err != nil {
 		return err

@@ -8,6 +8,8 @@ package mintlayer
 
 // EncodeOutputTransfer creates a Transfer output sending coins to an address.
 func (c *Client) EncodeOutputTransfer(amount Amount, address string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -22,6 +24,8 @@ func (c *Client) EncodeOutputTransfer(amount Amount, address string, network Net
 
 // EncodeOutputTokenTransfer creates a Transfer output sending tokens to an address.
 func (c *Client) EncodeOutputTokenTransfer(amount Amount, address, tokenID string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -42,6 +46,8 @@ func (c *Client) EncodeOutputTokenTransfer(amount Amount, address, tokenID strin
 // EncodeOutputLockThenTransfer creates a LockThenTransfer output for coins.
 // lock is the encoded timelock (see EncodeLockFor* functions).
 func (c *Client) EncodeOutputLockThenTransfer(amount Amount, address string, lock []byte, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -61,6 +67,8 @@ func (c *Client) EncodeOutputLockThenTransfer(amount Amount, address string, loc
 
 // EncodeOutputTokenLockThenTransfer creates a LockThenTransfer output for tokens.
 func (c *Client) EncodeOutputTokenLockThenTransfer(amount Amount, address, tokenID string, lock []byte, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -85,6 +93,8 @@ func (c *Client) EncodeOutputTokenLockThenTransfer(amount Amount, address, token
 
 // EncodeOutputCoinBurn creates a Burn output for coins.
 func (c *Client) EncodeOutputCoinBurn(amount Amount) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -94,6 +104,8 @@ func (c *Client) EncodeOutputCoinBurn(amount Amount) ([]byte, error) {
 
 // EncodeOutputTokenBurn creates a Burn output for tokens.
 func (c *Client) EncodeOutputTokenBurn(amount Amount, tokenID string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -108,6 +120,8 @@ func (c *Client) EncodeOutputTokenBurn(amount Amount, tokenID string, network Ne
 
 // EncodeOutputCreateDelegation creates an output that creates a staking delegation.
 func (c *Client) EncodeOutputCreateDelegation(poolID, ownerAddress string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pidPtr, pidLen, err := c.writeString(poolID)
 	if err != nil {
 		return nil, err
@@ -122,6 +136,8 @@ func (c *Client) EncodeOutputCreateDelegation(poolID, ownerAddress string, netwo
 
 // EncodeOutputDelegateStaking creates an output that delegates coins to a staking pool.
 func (c *Client) EncodeOutputDelegateStaking(amount Amount, delegationID string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -137,6 +153,8 @@ func (c *Client) EncodeOutputDelegateStaking(amount Amount, delegationID string,
 // EncodeOutputCreateStakePool creates an output that creates a staking pool.
 // poolData is the encoded stake pool data (see EncodeStakePoolData).
 func (c *Client) EncodeOutputCreateStakePool(poolID string, poolData []byte, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pidPtr, pidLen, err := c.writeString(poolID)
 	if err != nil {
 		return nil, err
@@ -152,6 +170,8 @@ func (c *Client) EncodeOutputCreateStakePool(poolID string, poolData []byte, net
 // EncodeOutputProduceBlockFromStake creates a ProduceBlockFromStake output.
 // This UTXO is consumed when decommissioning a pool (if the pool has staked at least once).
 func (c *Client) EncodeOutputProduceBlockFromStake(poolID, staker string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	pidPtr, pidLen, err := c.writeString(poolID)
 	if err != nil {
 		return nil, err
@@ -166,6 +186,8 @@ func (c *Client) EncodeOutputProduceBlockFromStake(poolID, staker string, networ
 
 // EncodeOutputDataDeposit creates a DataDeposit output for arbitrary on-chain data.
 func (c *Client) EncodeOutputDataDeposit(data []byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(data)
 	if err != nil {
 		return nil, err
@@ -176,6 +198,8 @@ func (c *Client) EncodeOutputDataDeposit(data []byte) ([]byte, error) {
 // EncodeOutputHTLC creates a hash time-lock contract (HTLC) output for coins or tokens.
 // tokenID may be nil for coin HTLCs. refundTimelock is an encoded timelock.
 func (c *Client) EncodeOutputHTLC(amount Amount, tokenID *string, secretHash, spendAddress, refundAddress string, refundTimelock []byte, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	amtPtr, err := c.newWASMAmount(amount)
 	if err != nil {
 		return nil, err
@@ -220,6 +244,8 @@ func (c *Client) EncodeOutputIssueFungibleToken(
 	currentBlockHeight uint64,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	authPtr, authLen, err := c.writeString(authority)
 	if err != nil {
 		return nil, err
@@ -260,6 +286,8 @@ func (c *Client) EncodeOutputIssueNFT(
 	currentBlockHeight uint64,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	tidPtr, tidLen, err := c.writeString(tokenID)
 	if err != nil {
 		return nil, err
@@ -323,6 +351,8 @@ func (c *Client) EncodeCreateOrderOutput(
 	concludeAddress string,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	askAmtPtr, err := c.newWASMAmount(askAmount)
 	if err != nil {
 		return nil, err

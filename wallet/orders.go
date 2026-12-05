@@ -23,7 +23,7 @@ type OutputValue struct {
 }
 
 func (v OutputValue) MarshalJSON() ([]byte, error) {
-	if v.Amount.Atoms == "" && v.Amount.Decimal == "" {
+	if emptyAmount(v.Amount) {
 		return nil, fmt.Errorf("wallet: output value requires an amount")
 	}
 	if v.Coin {
@@ -36,7 +36,7 @@ func (v OutputValue) MarshalJSON() ([]byte, error) {
 			Amount Amount `json:"amount"`
 		}{Amount: v.Amount}})
 	}
-	if v.TokenID == "" {
+	if isBlank(v.TokenID) {
 		return nil, fmt.Errorf("wallet: token OutputValue requires TokenID")
 	}
 	return json.Marshal(struct {
@@ -70,7 +70,7 @@ func (v *OutputValue) UnmarshalJSON(b []byte) error {
 	default:
 		return fmt.Errorf("wallet: unknown output value type %q", raw.Type)
 	}
-	if raw.Content.Amount == nil || (raw.Content.Amount.Atoms == "" && raw.Content.Amount.Decimal == "") {
+	if raw.Content.Amount == nil || emptyAmount(*raw.Content.Amount) {
 		return fmt.Errorf("wallet: output value %q requires an amount", raw.Type)
 	}
 	v.Amount = *raw.Content.Amount
@@ -91,7 +91,7 @@ func CoinFilter() *CurrencyFilter { return &CurrencyFilter{Type: "Coin"} }
 
 // TokenFilter matches a token by its bech32 id.
 func TokenFilter(tokenID string) (*CurrencyFilter, error) {
-	if tokenID == "" {
+	if isBlank(tokenID) {
 		return nil, fmt.Errorf("wallet: TokenFilter requires a token id (use CoinFilter for the native coin)")
 	}
 	return &CurrencyFilter{Type: "Token", Content: tokenID}, nil
@@ -192,9 +192,18 @@ type ListOrdersParams struct {
 // CreateOrder places a DEX order: give `Give`, ask for `Ask`. The order is
 // owned by the conclude key derived from ConcludeAddress.
 func (c *Client) CreateOrder(ctx context.Context, params CreateOrderParams) (*OrderCreated, error) {
+	if err := requireID("concludeAddress", params.ConcludeAddress); err != nil {
+		return nil, err
+	}
 	var result OrderCreated
 	if err := c.call(ctx, "order_create", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.OrderID) {
+		return nil, missingField("order_id")
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -202,9 +211,18 @@ func (c *Client) CreateOrder(ctx context.Context, params CreateOrderParams) (*Or
 // ConcludeOrder closes an order, transferring its remaining funds to the
 // OutputAddress (or a fresh derived address when nil).
 func (c *Client) ConcludeOrder(ctx context.Context, params ConcludeOrderParams) (*SendResult, error) {
+	if err := requireID("orderID", params.OrderID); err != nil {
+		return nil, err
+	}
+	if err := requireOptionalID("outputAddress", params.OutputAddress); err != nil {
+		return nil, err
+	}
 	var result SendResult
 	if err := c.call(ctx, "order_conclude", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -212,9 +230,21 @@ func (c *Client) ConcludeOrder(ctx context.Context, params ConcludeOrderParams) 
 // FillOrder fills an existing order partially (or fully) by FillAmount in
 // the order's ask currency; proceeds go to the OutputAddress.
 func (c *Client) FillOrder(ctx context.Context, params FillOrderParams) (*SendResult, error) {
+	if err := requireID("orderID", params.OrderID); err != nil {
+		return nil, err
+	}
+	if emptyAmount(params.FillAmount) {
+		return nil, fmt.Errorf("wallet: fillAmount must not be empty")
+	}
+	if err := requireOptionalID("outputAddress", params.OutputAddress); err != nil {
+		return nil, err
+	}
 	var result SendResult
 	if err := c.call(ctx, "order_fill", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -222,9 +252,15 @@ func (c *Client) FillOrder(ctx context.Context, params FillOrderParams) (*SendRe
 // FreezeOrder prevents further fills of an order. Frozen orders can only be
 // concluded afterwards.
 func (c *Client) FreezeOrder(ctx context.Context, params FreezeOrderParams) (*SendResult, error) {
+	if err := requireID("orderID", params.OrderID); err != nil {
+		return nil, err
+	}
 	var result SendResult
 	if err := c.call(ctx, "order_freeze", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -239,6 +275,17 @@ func (c *Client) ListOwnOrders(ctx context.Context, account uint32) ([]OwnOrder,
 	if err := c.call(ctx, "order_list_own", params, &result); err != nil {
 		return nil, err
 	}
+	// existing_order_data is the live order state; per the daemon contract it
+	// is null only once the order is concluded. A missing snapshot on a live
+	// order would otherwise look like an order with zero balances.
+	for i := range result {
+		if isBlank(result[i].OrderID) {
+			return nil, missingField("order_id")
+		}
+		if result[i].Existing == nil && !result[i].MarkedConcluded {
+			return nil, missingField("existing_order_data")
+		}
+	}
 	return result, nil
 }
 
@@ -248,6 +295,11 @@ func (c *Client) ListAllActiveOrders(ctx context.Context, params ListOrdersParam
 	var result []ActiveOrder
 	if err := c.call(ctx, "order_list_all_active", params, &result); err != nil {
 		return nil, err
+	}
+	for i := range result {
+		if isBlank(result[i].OrderID) {
+			return nil, missingField("order_id")
+		}
 	}
 	return result, nil
 }

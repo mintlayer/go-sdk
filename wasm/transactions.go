@@ -11,6 +11,8 @@ import "encoding/json"
 // EncodeTransaction encodes an unsigned transaction from its inputs and outputs.
 // inputs and outputs must be concatenated encoded bytes from the respective Encode* functions.
 func (c *Client) EncodeTransaction(inputs, outputs []byte, flags uint64) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	inPtr, inLen, err := c.writeBytes(inputs)
 	if err != nil {
 		return nil, err
@@ -26,6 +28,8 @@ func (c *Client) EncodeTransaction(inputs, outputs []byte, flags uint64) ([]byte
 // EncodeOutpointSourceId encodes a source ID (transaction hash or block reward ID) together
 // with a SourceId discriminant into binary form for use in outpoints.
 func (c *Client) EncodeOutpointSourceId(id []byte, sourceId SourceId) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(id)
 	if err != nil {
 		return nil, err
@@ -37,6 +41,8 @@ func (c *Client) EncodeOutpointSourceId(id []byte, sourceId SourceId) ([]byte, e
 // GetTransactionID returns the transaction ID (as a hex string) for the given encoded transaction.
 // Set strictByteSize to true to require the bytes to represent exactly one Transaction object.
 func (c *Client) GetTransactionID(transaction []byte, strictByteSize bool) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(transaction)
 	if err != nil {
 		return "", err
@@ -48,6 +54,8 @@ func (c *Client) GetTransactionID(transaction []byte, strictByteSize bool) (stri
 // EstimateTransactionSize estimates the encoded size of a signed transaction in bytes.
 // inputUtxosDests must contain one address string per input (the spending destination of each UTXO).
 func (c *Client) EstimateTransactionSize(inputs []byte, inputUtxosDests []string, outputs []byte, network Network) (uint32, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	inPtr, inLen, err := c.writeBytes(inputs)
 	if err != nil {
 		return 0, err
@@ -71,6 +79,8 @@ func (c *Client) EstimateTransactionSize(inputs []byte, inputUtxosDests []string
 // EncodeSignedTransaction combines an unsigned transaction with its witness signatures into
 // a fully signed transaction.
 func (c *Client) EncodeSignedTransaction(transaction, signatures []byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	txPtr, txLen, err := c.writeBytes(transaction)
 	if err != nil {
 		return nil, err
@@ -90,6 +100,8 @@ func (c *Client) EncodePartiallySignedTransaction(
 	additionalInfo TxAdditionalInfo,
 	network Network,
 ) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	txPtr, txLen, err := c.writeBytes(transaction)
 	if err != nil {
 		return nil, err
@@ -125,6 +137,8 @@ func (c *Client) EncodePartiallySignedTransaction(
 
 // DecodePartiallySignedTransactionToJS decodes a partially signed transaction into a JSON object.
 func (c *Client) DecodePartiallySignedTransactionToJS(transaction []byte, network Network) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(transaction)
 	if err != nil {
 		return nil, err
@@ -135,6 +149,8 @@ func (c *Client) DecodePartiallySignedTransactionToJS(transaction []byte, networ
 
 // DecodeSignedTransactionToJS decodes a signed transaction into a JSON object.
 func (c *Client) DecodeSignedTransactionToJS(transaction []byte, network Network) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(transaction)
 	if err != nil {
 		return nil, err
@@ -145,6 +161,8 @@ func (c *Client) DecodeSignedTransactionToJS(transaction []byte, network Network
 
 // ExtractHTLCSecret extracts the pre-image secret from a signed HTLC-spend transaction.
 func (c *Client) ExtractHTLCSecret(signedTx []byte, strictByteSize bool, htlcOutpointSourceId []byte, htlcOutputIndex uint32) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	txPtr, txLen, err := c.writeBytes(signedTx)
 	if err != nil {
 		return nil, err
@@ -171,6 +189,8 @@ func (c *Client) InternalVerifyWitness(
 	blockHeight uint64,
 	network Network,
 ) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	destPtr, destLen, err := c.writeOptionalString(inputOwnerDest)
 	if err != nil {
 		return err

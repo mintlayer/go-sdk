@@ -10,9 +10,18 @@ import "context"
 
 // CreateStakePool creates a new staking pool. The pool can produce blocks and accept delegations.
 func (c *Client) CreateStakePool(ctx context.Context, params CreatePoolParams) (*SendResult, error) {
+	if err := requireID("decommissionAddress", params.DecommissionAddress); err != nil {
+		return nil, err
+	}
+	if err := requireID("marginRatioPerThousand", params.MarginRatioPerThousand); err != nil {
+		return nil, err
+	}
 	var result SendResult
 	if err := c.call(ctx, "staking_create_pool", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -20,9 +29,18 @@ func (c *Client) CreateStakePool(ctx context.Context, params CreatePoolParams) (
 // DecommissionStakePool decommissions a pool whose decommission key is held by this wallet.
 // Returns the pledge and rewards to OutputAddress in params.
 func (c *Client) DecommissionStakePool(ctx context.Context, params DecommissionParams) (*SendResult, error) {
+	if err := requireID("poolID", params.PoolID); err != nil {
+		return nil, err
+	}
+	if err := requireID("outputAddress", params.OutputAddress); err != nil {
+		return nil, err
+	}
 	var result SendResult
 	if err := c.call(ctx, "staking_decommission_pool", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -36,12 +54,20 @@ func (c *Client) ListOwnedPools(ctx context.Context, account uint32) ([]OwnedPoo
 	if err := c.call(ctx, "staking_list_pools", params, &result); err != nil {
 		return nil, err
 	}
+	for i := range result {
+		if isBlank(result[i].PoolID) {
+			return nil, missingField("pool_id")
+		}
+	}
 	return result, nil
 }
 
 // GetPoolBalance returns the current balance of a specific staking pool.
 // The account parameter is accepted for API consistency but not forwarded to the daemon.
 func (c *Client) GetPoolBalance(ctx context.Context, account uint32, poolID string) (*Amount, error) {
+	if err := requireID("poolID", poolID); err != nil {
+		return nil, err
+	}
 	var result struct {
 		Balance *Amount `json:"balance"`
 	}
@@ -50,6 +76,9 @@ func (c *Client) GetPoolBalance(ctx context.Context, account uint32, poolID stri
 	}{PoolID: poolID}
 	if err := c.call(ctx, "staking_pool_balance", params, &result); err != nil {
 		return nil, err
+	}
+	if result.Balance == nil || emptyAmount(*result.Balance) {
+		return nil, missingField("balance")
 	}
 	return result.Balance, nil
 }
@@ -80,24 +109,45 @@ func (c *Client) GetStakingStatus(ctx context.Context, account uint32) (*Staking
 	if err := c.call(ctx, "staking_status", params, &result); err != nil {
 		return nil, err
 	}
+	if isBlank(string(result)) {
+		return nil, missingField("status")
+	}
 	return &result, nil
 }
 
 // CreateDelegation creates a delegation to a pool.
 // The Address in params is the owner — the key authorized to withdraw from the delegation.
 func (c *Client) CreateDelegation(ctx context.Context, params CreateDelegationParams) (*CreateDelegationResult, error) {
+	if err := requireID("address", params.Address); err != nil {
+		return nil, err
+	}
+	if err := requireID("poolID", params.PoolID); err != nil {
+		return nil, err
+	}
 	var result CreateDelegationResult
 	if err := c.call(ctx, "delegation_create", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.DelegationID) {
+		return nil, missingField("delegation_id")
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
 
 // DelegateStaking sends coins to a delegation id to begin staking them.
 func (c *Client) DelegateStaking(ctx context.Context, params DelegateParams) (*SendResult, error) {
+	if err := requireID("delegationID", params.DelegationID); err != nil {
+		return nil, err
+	}
 	var result SendResult
 	if err := c.call(ctx, "delegation_stake", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -105,9 +155,18 @@ func (c *Client) DelegateStaking(ctx context.Context, params DelegateParams) (*S
 // WithdrawFromDelegation withdraws coins from a delegation.
 // Withdrawn coins have a lock period before they become spendable.
 func (c *Client) WithdrawFromDelegation(ctx context.Context, params WithdrawParams) (*SendResult, error) {
+	if err := requireID("address", params.Address); err != nil {
+		return nil, err
+	}
+	if err := requireID("delegationID", params.DelegationID); err != nil {
+		return nil, err
+	}
 	var result SendResult
 	if err := c.call(ctx, "delegation_withdraw", params, &result); err != nil {
 		return nil, err
+	}
+	if isBlank(result.TxID) {
+		return nil, missingField("tx_id")
 	}
 	return &result, nil
 }
@@ -120,6 +179,11 @@ func (c *Client) ListDelegations(ctx context.Context, account uint32) ([]Delegat
 	}{Account: account}
 	if err := c.call(ctx, "delegation_list_ids", params, &result); err != nil {
 		return nil, err
+	}
+	for i := range result {
+		if isBlank(result[i].DelegationID) {
+			return nil, missingField("delegation_id")
+		}
 	}
 	return result, nil
 }

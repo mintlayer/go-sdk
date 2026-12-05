@@ -400,3 +400,30 @@ See [tokens.md](tokens.md) for a complete guide. Quick reference:
 | `UnfreezeToken` | Unfreeze (if allowed) |
 | `ChangeTokenAuthority` | Transfer the authority key |
 | `SendToken` | Send tokens to an address |
+
+---
+
+## Strict envelope
+
+JSON-RPC replies are validated strictly. On any violation the call fails with a
+sentinel error (test with `errors.Is`):
+
+- `ErrNoResult`: the reply carries no `result` member at all. Hostile,
+  truncated, or non-conformant replies therefore never decode as success with
+  zero-value data.
+- `ErrNullResult`: a method expecting data received an explicit `null` result,
+  which would silently decode into zero values. If a daemon method turns out
+  to use `null` legitimately, the SDK will grow an opt-in equivalent of the
+  node package's nullable-lookup handling.
+- `ErrProtocolViolation`: response `id` does not match the request `id`, the
+  `jsonrpc` version is not `"2.0"`, the envelope is structurally invalid, or
+  there is trailing data after the response.
+
+Void methods (no `out` parameter) still require the `result` member to be
+present; `{"result": null}` is the compliant reply for a method that returns
+nothing. Replies whose data is missing required fields (for example a null
+balance in `staking_pool_balance`) fail with `ErrMissingData` rather than
+returning a partially empty result object. Required identifier arguments
+(transaction ids, addresses, pool, delegation, order, and token ids, public
+key hex, hex payloads) are validated client-side and fail before any request
+is sent.

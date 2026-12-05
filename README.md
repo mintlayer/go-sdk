@@ -6,7 +6,7 @@ A Go SDK for the [Mintlayer](https://www.mintlayer.org/) blockchain.
 go get github.com/mintlayer/go-sdk
 ```
 
-Requires Go 1.21+. No CGO. The WASM cryptography runtime is embedded in the binary.
+Requires Go 1.25+. No CGO. The WASM cryptography runtime is embedded in the binary.
 
 ---
 
@@ -378,6 +378,10 @@ Pass the network constant to any function that derives addresses or encodes tran
 
 - `node.RPCError` — JSON-RPC error from the node daemon (`Code`, `Message`)
 - `wallet.RPCError` — JSON-RPC error from the wallet daemon
+- `node.ErrNoResult` / `wallet.ErrNoResult` — reply carried no `result` member; hostile, truncated, or non-conformant replies never decode as success with zero-value data
+- `node.ErrNullResult` / `wallet.ErrNullResult` — explicit `null` result on a method expecting data (twelve documented node nullable lookups decode null into a pointer instead; see docs/node.md)
+- `node.ErrProtocolViolation` / `wallet.ErrProtocolViolation` — response `id` mismatch, wrong `jsonrpc` version, structurally invalid envelope, or trailing data after the response
+- `wallet.ErrMissingData` — reply was a valid success envelope but is missing required fields (e.g. a null pool balance)
 - `indexer.HTTPError` — non-2xx HTTP response from the indexer (`StatusCode`, `Body`, `Message`, `Kind`); every `Kind` other than `ErrorKindOther` has an `errors.Is` sentinel (e.g. `indexer.ErrInvalidCursor`, `indexer.ErrInvalidNumItems`, `indexer.ErrTokenNotFound`)
 - `indexer.RequestError` — request rejected client-side before it was sent (invalid `WithItems`/`WithCursor`/`WithSide`/… value or combination), with `Option` and `Reason`
 - WASM errors are plain `error` values with a descriptive message prefixed by `mintlayer:`.

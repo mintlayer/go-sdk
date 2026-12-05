@@ -7,6 +7,7 @@
 package mintlayer
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/binary"
@@ -14,7 +15,6 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
-	"unsafe"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -24,7 +24,22 @@ import (
 var wasmBytes []byte
 
 // Client provides access to all Mintlayer WASM functions.
-// A Client instance is safe for concurrent use by multiple goroutines.
+// A Client instance is safe for concurrent use by multiple goroutines, with
+// one carve-out: interleaving array-taking methods (see "Known limitation"
+// below) with other calls fails cleanly with a guest error.
+// The zero value is not usable; construct with New. Every exported method
+// serializes on c.mu: the embedded guest runtime (linear memory, heap
+// allocator, externref table) is not safe for concurrent use, and per-call
+// scratch fields (lastErrMsg, lastJSON) are only meaningful inside one
+// serialized call.
+//
+// Known limitation: methods that take array parameters ([][]byte or
+// []string: EncodeSignedTransactionIntent, EstimateTransactionSize,
+// VerifyTransactionIntent) fail cleanly with a guest table-access error when
+// their use is interleaved with other calls on the same Client, on wazero
+// releases after v1.8. Interleave-free use (one goroutine, or a dedicated
+// Client for array-taking methods) works. The failure is a guest error
+// return, not memory corruption.
 type Client struct {
 	mu         sync.Mutex
 	ctx        context.Context
@@ -51,22 +66,28 @@ func New(ctx context.Context) (*Client, error) {
 		return nil, fmt.Errorf("mintlayer: instantiate wasm: %w", err)
 	}
 
+	// Fail fast at construction if the wazero internals the externref shim
+	// reaches into have changed shape: probing here turns a mid-call panic in
+	// production into a startup panic naming the required SDK update.
+	verifyTableInternals(mod)
+
 	return &Client{ctx: ctx, rt: rt, mod: mod}, nil
 }
 
 // Close releases all WASM resources associated with this client.
 func (c *Client) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.rt.Close(c.ctx)
 }
 
 // ── low-level call helpers ────────────────────────────────────────────────────
 
-// call executes a named WASM export function with the given parameters and
-// returns the raw uint64 results.
-func (c *Client) call(fn string, params ...uint64) ([]uint64, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+// callLocked executes a named WASM export. It requires the caller to hold
+// c.mu: all guest access is serialized at the exported-method boundary, so
+// host-side per-call state and the linear memory cannot be touched
+// concurrently by two public calls.
+func (c *Client) callLocked(fn string, params ...uint64) ([]uint64, error) {
 	c.lastErrMsg = ""
 	c.lastJSON = nil
 
@@ -102,7 +123,7 @@ func (c *Client) extractError(errIdx uint32) error {
 
 // callReturnBytes calls fn expecting [ptr, len, errRef, errFlag] return.
 func (c *Client) callReturnBytes(fn string, params ...uint64) ([]byte, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +149,7 @@ func (c *Client) callReturnBytes(fn string, params ...uint64) ([]byte, error) {
 
 // callReturnBytesNoErr calls fn expecting [ptr, len] return (infallible).
 func (c *Client) callReturnBytesNoErr(fn string, params ...uint64) ([]byte, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +172,7 @@ func (c *Client) callReturnBytesNoErr(fn string, params ...uint64) ([]byte, erro
 
 // callReturnString calls fn expecting [ptr, len, errRef, errFlag] and decodes as UTF-8.
 func (c *Client) callReturnString(fn string, params ...uint64) (string, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return "", err
 	}
@@ -173,7 +194,7 @@ func (c *Client) callReturnString(fn string, params ...uint64) (string, error) {
 
 // callReturnBool calls fn expecting [bool, errRef, errFlag].
 func (c *Client) callReturnBool(fn string, params ...uint64) (bool, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return false, err
 	}
@@ -185,7 +206,7 @@ func (c *Client) callReturnBool(fn string, params ...uint64) (bool, error) {
 
 // callReturnAmount calls fn that returns a single Amount pointer (infallible).
 func (c *Client) callReturnAmount(fn string, params ...uint64) (Amount, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return Amount{}, err
 	}
@@ -197,7 +218,7 @@ func (c *Client) callReturnAmount(fn string, params ...uint64) (Amount, error) {
 
 // callReturnU32 calls fn expecting [u32, errRef, errFlag].
 func (c *Client) callReturnU32(fn string, params ...uint64) (uint32, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return 0, err
 	}
@@ -209,7 +230,7 @@ func (c *Client) callReturnU32(fn string, params ...uint64) (uint32, error) {
 
 // callReturnU64 calls fn expecting [u64, errRef, errFlag].
 func (c *Client) callReturnU64(fn string, params ...uint64) (uint64, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return 0, err
 	}
@@ -221,7 +242,7 @@ func (c *Client) callReturnU64(fn string, params ...uint64) (uint64, error) {
 
 // callReturnAmountFallible calls fn expecting [amtPtr, errRef, errFlag].
 func (c *Client) callReturnAmountFallible(fn string, params ...uint64) (Amount, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return Amount{}, err
 	}
@@ -236,7 +257,7 @@ func (c *Client) callReturnAmountFallible(fn string, params ...uint64) (Amount, 
 
 // callVoidFallible calls fn expecting [errRef, errFlag] (void on success).
 func (c *Client) callVoidFallible(fn string, params ...uint64) error {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return err
 	}
@@ -248,7 +269,7 @@ func (c *Client) callVoidFallible(fn string, params ...uint64) error {
 
 // callReturnJSON calls fn and returns the JSON captured by the JSON.parse host function.
 func (c *Client) callReturnJSON(fn string, params ...uint64) (json.RawMessage, error) {
-	ret, err := c.call(fn, params...)
+	ret, err := c.callLocked(fn, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +277,10 @@ func (c *Client) callReturnJSON(fn string, params ...uint64) (json.RawMessage, e
 		return nil, c.extractError(uint32(ret[1]))
 	}
 	if c.lastJSON != nil {
-		return c.lastJSON, nil
+		// Clone: the captured slice aliases the buffer stored by the parse
+		// hook; returning it uncopied would leak client-internal state into
+		// caller-owned data.
+		return json.RawMessage(bytes.Clone(c.lastJSON)), nil
 	}
 	// Fallback: try to get the value from our Go refs table (set by __wbg_parse_*).
 	key := uintptr(ret[0])
@@ -294,12 +318,22 @@ func (c *Client) writeString(s string) (ptr, length uint32, err error) {
 	return c.writeBytes([]byte(s))
 }
 
-// freeWASM frees a WASM heap allocation.
+// freeWASM frees a WASM heap allocation made with alignment 1.
 func (c *Client) freeWASM(ptr, size uint32) {
+	c.freeWASMAligned(ptr, size, 1)
+}
+
+// freeWASMAligned frees a WASM heap allocation with the alignment it was
+// allocated with. The alignment must match the original __wbindgen_malloc
+// call: deallocating with a different alignment is undefined behavior in the
+// guest allocator and corrupts its free list, which later surfaces as
+// garbage in unrelated guest reads (e.g. table indices decoded from a
+// trashed array buffer).
+func (c *Client) freeWASMAligned(ptr, size, align uint32) {
 	if ptr == 0 {
 		return
 	}
-	c.mod.ExportedFunction("__wbindgen_free").Call(c.ctx, uint64(ptr), uint64(size), 1) //nolint:errcheck
+	c.mod.ExportedFunction("__wbindgen_free").Call(c.ctx, uint64(ptr), uint64(size), uint64(align)) //nolint:errcheck
 }
 
 // writeOptionalString writes a string (or nil as ptr=0/len=0).
@@ -372,7 +406,7 @@ func (c *Client) writeStringArray(strs []string) (ptr, count uint32, err error) 
 
 	allocFn := c.mod.ExportedFunction("__externref_table_alloc")
 	if allocFn == nil {
-		c.freeWASM(arrPtr, n*4)
+		c.freeWASMAligned(arrPtr, n*4, 4)
 		return 0, 0, fmt.Errorf("mintlayer: __externref_table_alloc not found")
 	}
 
@@ -385,7 +419,7 @@ func (c *Client) writeStringArray(strs []string) (ptr, count uint32, err error) 
 				key := getWASMTableRef(c.mod, 0, idx)
 				refs.free(key)
 			}
-			c.freeWASM(arrPtr, n*4)
+			c.freeWASMAligned(arrPtr, n*4, 4)
 			return 0, 0, fmt.Errorf("mintlayer: __externref_table_alloc: %w", err2)
 		}
 		tableIdx := uint32(idxResult[0])
@@ -418,7 +452,7 @@ func (c *Client) writeUint8ArrayArray(slices [][]byte) (ptr, count uint32, err e
 
 	allocFn := c.mod.ExportedFunction("__externref_table_alloc")
 	if allocFn == nil {
-		c.freeWASM(arrPtr, n*4)
+		c.freeWASMAligned(arrPtr, n*4, 4)
 		return 0, 0, fmt.Errorf("mintlayer: __externref_table_alloc not found")
 	}
 
@@ -437,7 +471,7 @@ func (c *Client) writeUint8ArrayArray(slices [][]byte) (ptr, count uint32, err e
 				refs.free(key)
 				c.freeWASM(a.wasmPtr, a.wasmLen)
 			}
-			c.freeWASM(arrPtr, n*4)
+			c.freeWASMAligned(arrPtr, n*4, 4)
 			return 0, 0, fmt.Errorf("mintlayer: write bytes for array: %w", err2)
 		}
 
@@ -449,7 +483,7 @@ func (c *Client) writeUint8ArrayArray(slices [][]byte) (ptr, count uint32, err e
 				refs.free(key)
 				c.freeWASM(a.wasmPtr, a.wasmLen)
 			}
-			c.freeWASM(arrPtr, n*4)
+			c.freeWASMAligned(arrPtr, n*4, 4)
 			return 0, 0, fmt.Errorf("mintlayer: __externref_table_alloc: %w", err2)
 		}
 		tableIdx := uint32(idxResult[0])
@@ -478,12 +512,21 @@ func (c *Client) freeStringArray(arrPtr, count uint32) {
 		}
 		tableIdx := binary.LittleEndian.Uint32(data)
 		key := getWASMTableRef(c.mod, 0, tableIdx)
+		// A long-lived slot (the guest-cached globalThis sentinel) must never
+		// be handed back to the allocator: the guest caches the index
+		// permanently, and a later array allocation reusing the slot would
+		// overwrite the sentinel and break every subsequent guest table.get.
+		if v, ok := refs.get(key); ok {
+			if _, isLongLived := v.(globalSentinel); isLongLived {
+				continue
+			}
+		}
 		refs.free(key)
 		if deallocFn != nil {
 			deallocFn.Call(c.ctx, uint64(tableIdx)) //nolint:errcheck
 		}
 	}
-	c.freeWASM(arrPtr, count*4)
+	c.freeWASMAligned(arrPtr, count*4, 4)
 }
 
 // freeUint8ArrayArray releases resources from writeUint8ArrayArray.
@@ -499,7 +542,13 @@ func (c *Client) freeUint8ArrayArray(arrPtr, count uint32) {
 		}
 		tableIdx := binary.LittleEndian.Uint32(data)
 		key := getWASMTableRef(c.mod, 0, tableIdx)
-		if v, ok2 := refs.get(key); ok2 {
+		// Long-lived slots (guest-cached globalThis sentinel) are never
+		// released or reused; see freeStringArray.
+		v, ok2 := refs.get(key)
+		if ok2 {
+			if _, isLongLived := v.(globalSentinel); isLongLived {
+				continue
+			}
 			if arr, ok3 := v.(uint8ArrayRef); ok3 {
 				c.freeWASM(arr.ptr, arr.len)
 			}
@@ -509,7 +558,7 @@ func (c *Client) freeUint8ArrayArray(arrPtr, count uint32) {
 			deallocFn.Call(c.ctx, uint64(tableIdx)) //nolint:errcheck
 		}
 	}
-	c.freeWASM(arrPtr, count*4)
+	c.freeWASMAligned(arrPtr, count*4, 4)
 }
 
 // allocExternRef stores val in the Go refs registry and returns the key.
@@ -525,52 +574,68 @@ func (c *Client) freeExternRef(key uintptr) {
 
 // ── WASM externref table access (reflect-based workaround) ───────────────────
 //
-// wazero v1.8.0 has a "// TODO: Table" in its public API.
-// We reach into the internal wasm.ModuleInstance.Tables[idx].References slice
-// using reflect + unsafe so we can store and retrieve externref values.
+// wazero's public API still lacks table access (a "// TODO: Table" lives in
+// api/wasm.go), so we reach into the internal
+// wasm.ModuleInstance.Tables[idx].References slice using reflect to store and
+// retrieve externref values. The element type is `Reference = uintptr` (a
+// type alias), so reflect Index/Set/Uint access is exact and avoids
+// unsafe.Pointer arithmetic, which is vet-unsafe and crashes under the race
+// detector's checkptr instrumentation. A future wazero upgrade must re-verify
+// these internals: the race probe exercises the table write path via the
+// guest's globalThis accessor, but the array free paths are not covered by
+// any committed test (see the concurrency_test NOTE and ledger finding
+// WAZ-NEW-1); a shape change fails loudly via the panics above only where
+// the code runs.
 
 // setWASMTableRef writes val into the WASM externref table at the given indices.
 func setWASMTableRef(mod api.Module, tableIdx, refIdx uint32, val uintptr) {
-	refsSlice, ok := wasmTableRefsSlice(mod, tableIdx)
-	if !ok || int(refIdx) >= refsSlice.Len() {
+	refsSlice := wasmTableRefsSlice(mod, tableIdx)
+	if int(refIdx) >= refsSlice.Len() {
+		// Out-of-range indices occur in normal guest operation (the guest can
+		// reference slots that are already released); ignore them. A structurally
+		// missing table panics inside wasmTableRefsSlice instead.
 		return
 	}
-	ptr := unsafe.Pointer(refsSlice.Pointer() + uintptr(refIdx)*unsafe.Sizeof(uintptr(0)))
-	*(*uintptr)(ptr) = val
+	refsSlice.Index(int(refIdx)).Set(reflect.ValueOf(val))
 }
 
-// getWASMTableRef reads a value from the WASM externref table.
+// getWASMTableRef reads a value from the WASM externref table. Out-of-range
+// indices return 0 (the null externref), matching the pre-reflect behavior
+// that the guest ABI relies on for already-released slots.
 func getWASMTableRef(mod api.Module, tableIdx, refIdx uint32) uintptr {
-	refsSlice, ok := wasmTableRefsSlice(mod, tableIdx)
-	if !ok || int(refIdx) >= refsSlice.Len() {
+	refsSlice := wasmTableRefsSlice(mod, tableIdx)
+	if int(refIdx) >= refsSlice.Len() {
 		return 0
 	}
-	ptr := unsafe.Pointer(refsSlice.Pointer() + uintptr(refIdx)*unsafe.Sizeof(uintptr(0)))
-	return *(*uintptr)(ptr)
+	return uintptr(refsSlice.Index(int(refIdx)).Uint())
+}
+
+// verifyTableInternals probes the wazero internals the externref shim relies
+// on at Client construction, so a dependency upgrade that changes their shape
+// fails at New() instead of mid-call in production.
+func verifyTableInternals(mod api.Module) {
+	wasmTableRefsSlice(mod, 0)
 }
 
 // wasmTableRefsSlice returns the reflect.Value of the References slice for a table.
-func wasmTableRefsSlice(mod api.Module, tableIdx uint32) (reflect.Value, bool) {
+func wasmTableRefsSlice(mod api.Module, tableIdx uint32) reflect.Value {
 	mv := reflect.ValueOf(mod)
 	if mv.Kind() != reflect.Ptr || mv.IsNil() {
-		return reflect.Value{}, false
+		panic("mintlayer: wasm module instance unavailable (wazero internals changed?)")
 	}
 	tables := mv.Elem().FieldByName("Tables")
-	if !tables.IsValid() || tables.Kind() != reflect.Slice {
-		return reflect.Value{}, false
-	}
-	if int(tableIdx) >= tables.Len() {
-		return reflect.Value{}, false
+	if !tables.IsValid() || tables.Kind() != reflect.Slice || int(tableIdx) >= tables.Len() {
+		panic("mintlayer: wasm table not found (wazero internals changed?)")
 	}
 	tablePtr := tables.Index(int(tableIdx))
 	if tablePtr.Kind() != reflect.Ptr || tablePtr.IsNil() {
-		return reflect.Value{}, false
+		panic("mintlayer: wasm table is nil (wazero internals changed?)")
 	}
 	refsField := tablePtr.Elem().FieldByName("References")
 	if !refsField.IsValid() || refsField.Kind() != reflect.Slice {
-		return reflect.Value{}, false
+		panic("mintlayer: wasm table references not found (wazero internals changed?)")
 	}
-	return refsField, true
+	return refsField
 }
 
 // ── utility ───────────────────────────────────────────────────────────────────

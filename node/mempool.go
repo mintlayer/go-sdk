@@ -40,7 +40,7 @@ func (c *Client) GetTransaction(ctx context.Context, txID string) (*MempoolTx, e
 	params := struct {
 		TxID string `json:"tx_id"`
 	}{TxID: txID}
-	if err := c.call(ctx, "mempool_get_transaction", params, &result); err != nil {
+	if err := c.callAllowNull(ctx, "mempool_get_transaction", params, &result); err != nil {
 		return nil, err
 	}
 	return result, nil

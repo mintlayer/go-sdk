@@ -31,7 +31,7 @@ func (c *Client) ListOrders(ctx context.Context, opts PageOpts) ([]Order, error)
 // GetOrder returns a single order by id (bech32).
 func (c *Client) GetOrder(ctx context.Context, id string) (*Order, error) {
 	var result Order
-	if err := c.get(ctx, fmt.Sprintf("/order/%s", id), nil, &result); err != nil {
+	if err := c.get(ctx, fmt.Sprintf("/order/%s", url.PathEscape(id)), nil, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil
@@ -41,7 +41,7 @@ func (c *Client) GetOrder(ctx context.Context, id string) (*Order, error) {
 // askCurrency and giveCurrency are either the coin ticker (e.g. "ML") or a token id (bech32).
 func (c *Client) ListOrdersByPair(ctx context.Context, askCurrency, giveCurrency string, opts PageOpts) ([]Order, error) {
 	var result []Order
-	path := fmt.Sprintf("/order/pair/%s_%s", askCurrency, giveCurrency)
+	path := fmt.Sprintf("/order/pair/%s_%s", url.PathEscape(askCurrency), url.PathEscape(giveCurrency))
 	if err := c.get(ctx, path, pageQuery(opts), &result); err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func OrderBookPager(c *Client, pair string, side string, opts ...ListOption) *Pa
 	if err := WithSide(side)(p); err != nil {
 		return fail[OrderBookLevel](err)
 	}
-	return NewPager(func(ctx context.Context, cursor *string) ([]OrderBookLevel, *string, bool, error) {
+	return NewPager(boundedFetcher(p, func(ctx context.Context, cursor *string) ([]OrderBookLevel, *string, bool, error) {
 		fetch := p
 		if cursor != nil {
 			fetch = cloneParams(fetch, *cursor)
@@ -172,5 +172,5 @@ func OrderBookPager(c *Client, pair string, side string, opts ...ListOption) *Pa
 		// The server sends next_cursor: null on a truncated page and the SDK
 		// keeps that invariant; pass it through so the pager stops there too.
 		return page.Levels, page.NextCursor, page.Truncated, nil
-	})
+	}))
 }

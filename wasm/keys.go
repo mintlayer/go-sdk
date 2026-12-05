@@ -8,6 +8,8 @@ package mintlayer
 
 // MakePrivateKey generates a new random private key.
 func (c *Client) MakePrivateKey() ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.callReturnBytesNoErr("make_private_key")
 }
 
@@ -15,6 +17,8 @@ func (c *Client) MakePrivateKey() ([]byte, error) {
 // account (account 0) from a BIP39 mnemonic and network.
 // Derivation path: 44'/mintlayer_coin_type'/0'
 func (c *Client) MakeDefaultAccountPrivkey(mnemonic string, network Network) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeString(mnemonic)
 	if err != nil {
 		return nil, err
@@ -25,6 +29,8 @@ func (c *Client) MakeDefaultAccountPrivkey(mnemonic string, network Network) ([]
 
 // PublicKeyFromPrivateKey derives the compressed public key for a private key.
 func (c *Client) PublicKeyFromPrivateKey(privkey []byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(privkey)
 	if err != nil {
 		return nil, err
@@ -35,6 +41,8 @@ func (c *Client) PublicKeyFromPrivateKey(privkey []byte) ([]byte, error) {
 // ExtendedPublicKeyFromExtendedPrivateKey derives the extended public key from
 // an extended private key.
 func (c *Client) ExtendedPublicKeyFromExtendedPrivateKey(privkey []byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(privkey)
 	if err != nil {
 		return nil, err
@@ -45,6 +53,8 @@ func (c *Client) ExtendedPublicKeyFromExtendedPrivateKey(privkey []byte) ([]byte
 
 // MakeReceivingAddress derives a receiving (external) address key at the given index.
 func (c *Client) MakeReceivingAddress(accountPrivkey []byte, keyIndex uint32) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(accountPrivkey)
 	if err != nil {
 		return nil, err
@@ -55,6 +65,8 @@ func (c *Client) MakeReceivingAddress(accountPrivkey []byte, keyIndex uint32) ([
 
 // MakeChangeAddress derives a change (internal) address key at the given index.
 func (c *Client) MakeChangeAddress(accountPrivkey []byte, keyIndex uint32) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(accountPrivkey)
 	if err != nil {
 		return nil, err
@@ -66,6 +78,8 @@ func (c *Client) MakeChangeAddress(accountPrivkey []byte, keyIndex uint32) ([]by
 // MakeReceivingAddressPublicKey derives the receiving address public key from an
 // extended public key at the given index.
 func (c *Client) MakeReceivingAddressPublicKey(accountPubkey []byte, keyIndex uint32) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(accountPubkey)
 	if err != nil {
 		return nil, err
@@ -77,6 +91,8 @@ func (c *Client) MakeReceivingAddressPublicKey(accountPubkey []byte, keyIndex ui
 // MakeChangeAddressPublicKey derives the change address public key from an
 // extended public key at the given index.
 func (c *Client) MakeChangeAddressPublicKey(accountPubkey []byte, keyIndex uint32) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	ptr, length, err := c.writeBytes(accountPubkey)
 	if err != nil {
 		return nil, err
