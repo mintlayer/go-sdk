@@ -69,7 +69,7 @@ func New(ctx context.Context) (*Client, error) {
 	// Fail fast at construction if the wazero internals the externref shim
 	// reaches into have changed shape: probing here turns a mid-call panic in
 	// production into a startup panic naming the required SDK update.
-	verifyTableInternals(mod)
+	verifyTableInternals(mod, externrefTableIndex)
 
 	return &Client{ctx: ctx, rt: rt, mod: mod}, nil
 }
@@ -416,7 +416,7 @@ func (c *Client) writeStringArray(strs []string) (ptr, count uint32, err error) 
 		if err2 != nil || len(idxResult) == 0 {
 			// Cleanup already-allocated slots
 			for _, idx := range tableIndices {
-				key := getWASMTableRef(c.mod, 0, idx)
+				key := getWASMTableRef(c.mod, externrefTableIndex, idx)
 				refs.free(key)
 			}
 			c.freeWASMAligned(arrPtr, n*4, 4)
@@ -427,7 +427,7 @@ func (c *Client) writeStringArray(strs []string) (ptr, count uint32, err error) 
 
 		// Store string in Go refs and wire it into the WASM table.
 		key := refs.alloc(s)
-		setWASMTableRef(c.mod, 0, tableIdx, key)
+		setWASMTableRef(c.mod, externrefTableIndex, tableIdx, key)
 
 		var buf [4]byte
 		binary.LittleEndian.PutUint32(buf[:], tableIdx)
@@ -467,7 +467,7 @@ func (c *Client) writeUint8ArrayArray(slices [][]byte) (ptr, count uint32, err e
 		wasmPtr, wasmLen, err2 := c.writeBytes(b)
 		if err2 != nil {
 			for _, a := range allocs {
-				key := getWASMTableRef(c.mod, 0, a.tableIdx)
+				key := getWASMTableRef(c.mod, externrefTableIndex, a.tableIdx)
 				refs.free(key)
 				c.freeWASM(a.wasmPtr, a.wasmLen)
 			}
@@ -479,7 +479,7 @@ func (c *Client) writeUint8ArrayArray(slices [][]byte) (ptr, count uint32, err e
 		if err2 != nil || len(idxResult) == 0 {
 			c.freeWASM(wasmPtr, wasmLen)
 			for _, a := range allocs {
-				key := getWASMTableRef(c.mod, 0, a.tableIdx)
+				key := getWASMTableRef(c.mod, externrefTableIndex, a.tableIdx)
 				refs.free(key)
 				c.freeWASM(a.wasmPtr, a.wasmLen)
 			}
@@ -489,7 +489,7 @@ func (c *Client) writeUint8ArrayArray(slices [][]byte) (ptr, count uint32, err e
 		tableIdx := uint32(idxResult[0])
 
 		key := refs.alloc(uint8ArrayRef{ptr: wasmPtr, len: wasmLen})
-		setWASMTableRef(c.mod, 0, tableIdx, key)
+		setWASMTableRef(c.mod, externrefTableIndex, tableIdx, key)
 		allocs = append(allocs, allocation{tableIdx, wasmPtr, wasmLen})
 
 		var buf [4]byte
@@ -511,7 +511,7 @@ func (c *Client) freeStringArray(arrPtr, count uint32) {
 			continue
 		}
 		tableIdx := binary.LittleEndian.Uint32(data)
-		key := getWASMTableRef(c.mod, 0, tableIdx)
+		key := getWASMTableRef(c.mod, externrefTableIndex, tableIdx)
 		// A long-lived slot (the guest-cached globalThis sentinel) must never
 		// be handed back to the allocator: the guest caches the index
 		// permanently, and a later array allocation reusing the slot would
@@ -541,7 +541,7 @@ func (c *Client) freeUint8ArrayArray(arrPtr, count uint32) {
 			continue
 		}
 		tableIdx := binary.LittleEndian.Uint32(data)
-		key := getWASMTableRef(c.mod, 0, tableIdx)
+		key := getWASMTableRef(c.mod, externrefTableIndex, tableIdx)
 		// Long-lived slots (guest-cached globalThis sentinel) are never
 		// released or reused; see freeStringArray.
 		v, ok2 := refs.get(key)
@@ -587,6 +587,10 @@ func (c *Client) freeExternRef(key uintptr) {
 // WAZ-NEW-1); a shape change fails loudly via the panics above only where
 // the code runs.
 
+// Table 0 is funcref; table 1 is externref, exported as
+// __wbindgen_externrefs by the embedded WASM binary.
+const externrefTableIndex uint32 = 1
+
 // setWASMTableRef writes val into the WASM externref table at the given indices.
 func setWASMTableRef(mod api.Module, tableIdx, refIdx uint32, val uintptr) {
 	refsSlice := wasmTableRefsSlice(mod, tableIdx)
@@ -613,12 +617,60 @@ func getWASMTableRef(mod api.Module, tableIdx, refIdx uint32) uintptr {
 // verifyTableInternals probes the wazero internals the externref shim relies
 // on at Client construction, so a dependency upgrade that changes their shape
 // fails at New() instead of mid-call in production.
-func verifyTableInternals(mod api.Module) {
-	wasmTableRefsSlice(mod, 0)
+// It also verifies that the table at tableIdx is an externref table.
+func verifyTableInternals(mod api.Module, tableIdx uint32) {
+	refsField := wasmTableRefsSlice(mod, tableIdx)
+
+	table := wasmTableInstance(mod, tableIdx)
+	typeField := table.FieldByName("Type")
+	if !typeField.IsValid() {
+		panic(fmt.Sprintf(
+			"mintlayer: wasm table %d Type field not found (wazero internals changed?)",
+			tableIdx,
+		))
+	}
+
+	// RefType is an unsigned integer in wazero. Check its reflected kind
+	// before calling Uint so an internal representation change fails clearly.
+	switch typeField.Kind() {
+	case reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uint:
+	default:
+		panic(fmt.Sprintf(
+			"mintlayer: wasm table %d Type has unexpected reflect kind %v (wazero internals changed?)",
+			tableIdx,
+			typeField.Kind(),
+		))
+	}
+
+	actualType := typeField.Uint()
+	expectedType := uint64(api.ValueTypeExternref)
+	if actualType != expectedType {
+		panic(fmt.Sprintf(
+			"mintlayer: wasm table %d has type 0x%x; expected externref 0x%x (wazero internals changed?)",
+			tableIdx,
+			actualType,
+			expectedType,
+		))
+	}
+
+	if refsField.Type().Elem() != reflect.TypeOf(uintptr(0)) {
+		panic(fmt.Sprintf(
+			"mintlayer: wasm table %d References element type is %v; expected uintptr (wazero internals changed?)",
+			tableIdx,
+			refsField.Type().Elem(),
+		))
+	}
+
+	if refsField.Len() == 0 {
+		panic(fmt.Sprintf(
+			"mintlayer: wasm table %d References is empty (wazero internals changed?)",
+			tableIdx,
+		))
+	}
 }
 
-// wasmTableRefsSlice returns the reflect.Value of the References slice for a table.
-func wasmTableRefsSlice(mod api.Module, tableIdx uint32) reflect.Value {
+// wasmTableInstance returns the reflected table struct for a table index.
+func wasmTableInstance(mod api.Module, tableIdx uint32) reflect.Value {
 	mv := reflect.ValueOf(mod)
 	if mv.Kind() != reflect.Ptr || mv.IsNil() {
 		panic("mintlayer: wasm module instance unavailable (wazero internals changed?)")
@@ -631,7 +683,13 @@ func wasmTableRefsSlice(mod api.Module, tableIdx uint32) reflect.Value {
 	if tablePtr.Kind() != reflect.Ptr || tablePtr.IsNil() {
 		panic("mintlayer: wasm table is nil (wazero internals changed?)")
 	}
-	refsField := tablePtr.Elem().FieldByName("References")
+	return tablePtr.Elem()
+}
+
+// wasmTableRefsSlice returns the reflect.Value of the References slice for a table.
+func wasmTableRefsSlice(mod api.Module, tableIdx uint32) reflect.Value {
+	table := wasmTableInstance(mod, tableIdx)
+	refsField := table.FieldByName("References")
 	if !refsField.IsValid() || refsField.Kind() != reflect.Slice {
 		panic("mintlayer: wasm table references not found (wazero internals changed?)")
 	}

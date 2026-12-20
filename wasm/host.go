@@ -392,7 +392,7 @@ func allocTableSlot(ctx context.Context, m api.Module, key uintptr) (uint32, err
 		return 0, fmt.Errorf("mintlayer: __externref_table_alloc failed: %w", err)
 	}
 	idx := uint32(result[0])
-	setWASMTableRef(m, 0, idx, key)
+	setWASMTableRef(m, externrefTableIndex, idx, key)
 	return idx, nil
 }
 
